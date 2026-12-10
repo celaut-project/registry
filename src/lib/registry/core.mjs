@@ -31,6 +31,8 @@ let activeObjectiveTypeId = OBJECTIVE_TYPE_ID;
 export function __setObjectiveTypeIdForTests(id = OBJECTIVE_TYPE_ID) {
   activeObjectiveTypeId = id;
 }
+/** The Objective type id in effect (the placeholder, or the id injected by tests). */
+export const getObjectiveTypeId = () => activeObjectiveTypeId;
 export const BENCHMARK_TYPE_ID = 'f6480184daf3b7750a58e58319e12adc5266bd986eec0f57ac451c995a30f54d';
 export const RESULT_TYPE_ID = '49b26dc06b1680769477264d2e8e9bf561005236cde3097630bffcff631b7aef';
 export const COVERAGE_TYPE_ID = '1da6799e935cbb0fb14d359f06f23854c3d1bd509508948cc01b7b018dbbbdf5';
@@ -557,4 +559,83 @@ export async function loadServiceMetadata(serviceId, explorerUri = DEFAULT_EXPLO
       tags: Array.isArray(c.tags) ? c.tags : undefined
     };
   });
+}
+
+// ── Publish plans (single source of truth for what goes on chain) ─────────
+// Each builder maps an entity input to the arguments `create_opinion` needs:
+// which Type NFT, which object R5 points at, and the R9 content (snake_case, as
+// the readers above and the Type-NFT schemas expect). The web app
+// (`ergoProvider.ts`) and the MCP publish tools (`mcp/publish.mjs`) both use them.
+
+/** Objective: points at nothing. */
+export function buildObjectiveOpinion(input) {
+  return {
+    typeNftId: getObjectiveTypeId(),
+    objectPointer: '',
+    content: {
+      name: input.name,
+      prose: input.prose,
+      formal: input.formal ?? '',
+      tags: input.tags ?? [],
+      domain: input.domain ?? '',
+      extended_objective_boxes: input.extendedObjectiveBoxIds ?? [],
+      source_hash: input.sourceHash ?? null
+    }
+  };
+}
+
+/** Coverage: targets the objective, or one of its benchmarks when `benchmarkId` is set. */
+export function buildCoverageOpinion(input) {
+  return {
+    typeNftId: COVERAGE_TYPE_ID,
+    objectPointer: input.benchmarkId ? input.benchmarkId : input.objectiveBoxId,
+    content: {
+      objective_box_id: input.objectiveBoxId,
+      benchmark_id: input.benchmarkId ?? null,
+      service_id: input.serviceId ?? null
+    }
+  };
+}
+
+/** Benchmark: how an objective is measured. */
+export function buildBenchmarkOpinion(input) {
+  return {
+    typeNftId: BENCHMARK_TYPE_ID,
+    objectPointer: input.objectiveBoxId,
+    content: {
+      objective_box_id: input.objectiveBoxId,
+      name: input.name,
+      description: input.description ?? '',
+      case_descriptors: (input.caseDescriptors ?? []).map((d) => ({
+        name: d.name,
+        description: d.description
+      })),
+      // Canonical snake_case `higher_is_better` declared by the Type-NFT schema.
+      performance_metrics: (input.performanceMetrics ?? []).map((m) => ({
+        name: m.name,
+        description: m.description,
+        higher_is_better: m.higherIsBetter
+      })),
+      source_hash: input.sourceHash ?? null
+    }
+  };
+}
+
+/** Result: a performance tensor against a benchmark. */
+export function buildResultOpinion(input) {
+  return {
+    typeNftId: RESULT_TYPE_ID,
+    objectPointer: input.benchmarkId,
+    content: {
+      benchmark_id: input.benchmarkId,
+      service_id: input.serviceId,
+      data: (input.data ?? []).map((c) => ({
+        case_meta: c.caseMeta,
+        metrics_values: c.metricsValues
+      })),
+      notes: input.notes ?? '',
+      timestamp: input.timestamp ?? Math.floor(Date.now() / 1000),
+      source_hash: input.sourceHash ?? null
+    }
+  };
 }

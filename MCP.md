@@ -1,8 +1,9 @@
 # Celaut Registry MCP server
 
-A read-only [Model Context Protocol](https://modelcontextprotocol.io) server
-that exposes the Celaut Registry on-chain registry as MCP tools. No tool in this
-server creates or mutates state — it is safe to wire into any MCP client.
+A [Model Context Protocol](https://modelcontextprotocol.io) server that exposes
+the Celaut Registry on-chain registry as MCP tools. The `load_*` tools are
+read-only. The `create_*` tools publish on chain (see "Publishing on chain"
+below), so wire them to a client you trust.
 
 ## Run
 
@@ -195,8 +196,122 @@ inherit: they are one objective's own boxes.
 The inheritance is one function (`applyObjectiveInheritance` in `src/lib/registry/core.mjs`),
 which the web app uses too.
 
-## Explicitly omitted
+## Publishing on chain
 
-The following data-layer functions create or mutate on-chain state and are
-**not** exposed by this server: `createObjective`, `createCoverage`,
-`createBenchmark`, `createResult`.
+The `create_objective`, `create_coverage`, `create_benchmark` and `create_result`
+tools publish a reputation opinion (`create_service_data` and
+`create_service_metadata` do the same for service info). They need `mainBoxId`:
+the hex box id of the reputation profile box that pays the opinion.
+
+| Tool | Main arguments |
+| --- | --- |
+| `create_objective` | `name`, `prose`, `formal?`, `tags?`, `domain?`, `extendedObjectiveBoxIds?`, `sourceHash?` |
+| `create_coverage` | `objectiveBoxId`, `serviceId?`, `benchmarkId?` (the service RUNS that benchmark) |
+| `create_benchmark` | `objectiveBoxId`, `name`, `description?`, `caseDescriptors?`, `performanceMetrics?` |
+| `create_result` | `benchmarkId`, `serviceId`, `data` (`[{ caseMeta, metricsValues }]`), `notes?`, `timestamp?` |
+| `submit_signed_transaction` | `signedTransaction` (external signing, step 2) |
+
+All of them accept `tokenAmount?` (default 1) and `address?` (external signing).
+
+### Two ways to sign
+
+The mode comes from the environment of the server.
+
+1. **Internal signature.** Set `WALLET_SEED` to the BIP-39 seed phrase of the
+   user's wallet. The tool builds the transaction with Fleet SDK, signs it with
+   that wallet and submits it to the Ergo node. The result is
+   `{ mode: "internal", submitted: true, txId }`. Optional env:
+   `WALLET_SEED_PASSWORD` (BIP-39 passphrase), `WALLET_ADDRESS_INDEX` (default
+   `0`), `CELAUT_NODE_URI` (default `http://localhost:9053`).
+2. **External signature.** `WALLET_SEED` is not set. The tool builds the same
+   transaction but does not sign it, and returns it:
+   `{ mode: "external", submitted: false, unsignedTransaction }`
+   (an unsigned EIP-12 transaction, `UnsignedSigner.finalize` in `reputation-system/node` returns Fleet SDK `builtTx.toEIP12Object()`). The
+   address that funds it is the `address` argument, or `WALLET_ADDRESS`. Sign
+   it outside the server. An agent that has the Celaut Nodo can use
+   `nodo sign ...`; Nautilus, ErgoPay or any other Ergo signer also work. Then
+   call `submit_signed_transaction { signedTransaction }`. That tool needs no
+   key: it checks that each input has a `spendingProof` and posts the
+   transaction to `CELAUT_NODE_URI`.
+
+```jsonc
+// External signing
+create_result({ "mainBoxId": "…", "address": "9hY1…", "benchmarkId": "…", "serviceId": "…", "data": [...] })
+// → { "mode": "external", "submitted": false, "unsignedTransaction": { … } }
+//   (sign outside, for example: nodo sign ...)
+submit_signed_transaction({ "signedTransaction": { … } })
+// → { "submitted": true, "txId": "…" }
+```
+
+Until the Objective Type NFT is minted (`OBJECTIVE_TYPE_ID` in
+`src/lib/registry/core.mjs`), `create_objective` fails with a "placeholder" error
+and publishes nothing.
+
+### No repeated code
+
+`mcp/publish.mjs` only connects things that already exist:
+
+- What goes on chain (Type NFT, R5 pointer, R9 content) is built by
+  `buildObjectiveOpinion`, `buildCoverageOpinion`, `buildBenchmarkOpinion` and
+  `buildResultOpinion` in `src/lib/registry/core.mjs`. The web app
+  (`src/lib/ergoProvider.ts`) uses the same functions.
+- The transaction, the signers (`SeedSigner`, `UnsignedSigner`) and
+  `convertToRPBox` come from `reputation-system/node`.
+
+### Tests
+
+`npx vitest run mcp` runs two files. Nothing is signed with a real key and
+nothing is broadcast.
+
+- `mcp/publish.test.mjs`: mocked `fetch` and mocked `create_opinion_with_signer`,
+  public BIP-39 test seed. It checks signer selection, the content of the four
+  uploads and `submit_signed_transaction`.
+- `mcp/publish.unsigned.test.mjs`: the real `create_opinion_with_signer` with the
+  real `UnsignedSigner` and Fleet SDK; only `fetch` (explorer) is mocked. It
+  proves that a real unsigned EIP-12 transaction comes out (inputs without
+  `spendingProof`, Type NFT in R4, pointer in R5) and that no request other than
+  GET is made.
+
+Limits: mock-chain is not used, and the internal path (`SeedSigner` signing and
+posting to a node) is not run end to end, because that needs a node to accept
+the transaction.
+
+## Inheritance of MCPs from the libraries (forum-application, source-application)
+
+`TODO.md` asks that `reputation-system`, `forum-application` and
+`source-application` get publish actions in their own MCPs, and that apps like
+this registry inherit them. Those repositories are not in this workspace. This
+is what is visible from the installed packages (`node_modules`, `package.json`):
+
+- `reputation-system` exports a Node entry, `reputation-system/node`, with the
+  `Signer` abstraction (`SeedSigner`, `UnsignedSigner`), `create_opinion_with_signer`
+  and `create_profile_with_signer`. This registry uses it. Its `package.json` has
+  the script `"mcp": "node mcp/server.mjs"` and `@modelcontextprotocol/sdk`.
+- `forum-application` has the same `"mcp"` script and MCP SDK. `source-application`
+  has no `"mcp"` script yet.
+- All three set `"files": ["dist", ...]`. The `mcp/` folder is NOT published in
+  the package, and the default export is the Svelte entry (not importable from
+  plain Node). So an app cannot inherit an MCP today by installing the package.
+- Only `reputation-system` has a Node-safe entry. `forum-application` and
+  `source-application` export only `./dist/index.js` (Svelte).
+
+Proposed approach (not implemented here, because the code is in other repos):
+
+1. Each library exports, from a Node-safe subpath such as `<lib>/mcp`, a
+   declarative list `{ tools, handlers }` (no server, no stdio). The library does
+   not start a server and does not choose a signer. Its publish handlers call the
+   library's own `build*Opinion` and `create_opinion_with_signer`.
+2. The library ships `dist/mcp` in `files`, and its own `mcp/server.mjs` is only
+   a wrapper that serves that list. Then the library works alone as an MCP.
+3. An app (this registry) imports those lists in `mcp/server.mjs` and concatenates
+   them with its own: `TOOLS = [...appTools, ...forumTools, ...sourceTools]` and
+   the same for `HANDLERS`. The app adds nothing to those tools: it inherits them.
+   A name prefix per library (`forum_*`, `source_*`) avoids collisions.
+4. The signing mode is the same for all: `WALLET_SEED` (internal) or the unsigned
+   transaction plus `submit_signed_transaction` (external). The signer
+   functions should live once, in `reputation-system/node`, and the other
+   libraries and apps should reuse them. `submit_signed_transaction` should be
+   defined once in `reputation-system` and inherited too.
+5. When the libraries ship this, remove from this registry anything that
+   duplicates it, and add the inherited lists to `server.mjs`.
+

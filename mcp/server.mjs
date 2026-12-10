@@ -131,14 +131,16 @@ const TOOLS = [
   },
   // ── Publish (state-mutating) tools ──────────────────────────────────────
   // These build/submit on-chain reputation opinions via reputation-system/node.
-  // Signing mode is set by env (CELAUT_SIGNER_MODE=seed|unsigned); see publish.mjs.
+  // Signing mode: WALLET_SEED set -> signed and submitted here; not set -> the unsigned
+  // tx is returned, then give it back signed to submit_signed_transaction. See publish.mjs.
   {
     name: 'create_objective',
-    description: 'Publish a new Objective (problem marker) to the Celaut on-chain registry. Builds a reputation opinion and either submits it (seed signer) or returns the unsigned tx (unsigned signer).',
+    description: 'Publish a new Objective (problem marker) to the Celaut on-chain registry. Builds a reputation opinion and either signs + submits it (WALLET_SEED set) or returns the unsigned tx (external signing).',
     inputSchema: {
       type: 'object',
       properties: {
         mainBoxId: { type: 'string', description: 'Hex box id of the reputation profile box to spend from.' },
+        address: { type: 'string', description: 'External signing only (no WALLET_SEED): the P2PK address that funds the transaction. Defaults to env WALLET_ADDRESS.' },
         name: { type: 'string', description: 'Objective name.' },
         prose: { type: 'string', description: 'Human-readable description of the objective.' },
         formal: { type: 'string', description: 'Optional formal/spec definition.' },
@@ -159,7 +161,9 @@ const TOOLS = [
       type: 'object',
       properties: {
         mainBoxId: { type: 'string', description: 'Hex box id of the reputation profile box to spend from.' },
+        address: { type: 'string', description: 'External signing only (no WALLET_SEED): the P2PK address that funds the transaction. Defaults to env WALLET_ADDRESS.' },
         objectiveBoxId: { type: 'string', description: 'Hex box id of the Objective being covered.' },
+        benchmarkId: { type: 'string', description: 'Optional hex box id of a Benchmark of the Objective: the coverage then says the service RUNS that benchmark.' },
         serviceId: { type: 'string', description: 'Optional service identifier providing the coverage.' },
         tokenAmount: { type: 'number', description: 'Reputation tokens to allocate (default 1).' }
       },
@@ -174,11 +178,12 @@ const TOOLS = [
       type: 'object',
       properties: {
         mainBoxId: { type: 'string', description: 'Hex box id of the reputation profile box to spend from.' },
+        address: { type: 'string', description: 'External signing only (no WALLET_SEED): the P2PK address that funds the transaction. Defaults to env WALLET_ADDRESS.' },
         objectiveBoxId: { type: 'string', description: 'Hex box id of the Objective being benchmarked.' },
         name: { type: 'string', description: 'Benchmark name.' },
         description: { type: 'string', description: 'Benchmark description.' },
-        caseDescriptors: { type: 'array', description: 'Ordered case descriptors.' },
-        performanceMetrics: { type: 'array', description: 'Ordered performance metric definitions.' },
+        caseDescriptors: { type: 'array', description: 'Ordered case descriptors: [{ name, description }].', items: { type: 'object' } },
+        performanceMetrics: { type: 'array', description: 'Ordered metrics: [{ name, description, higherIsBetter }].', items: { type: 'object' } },
         sourceHash: { type: 'string', description: 'Optional hash of the source artifact.' },
         tokenAmount: { type: 'number', description: 'Reputation tokens to allocate (default 1).' }
       },
@@ -193,6 +198,7 @@ const TOOLS = [
       type: 'object',
       properties: {
         mainBoxId: { type: 'string', description: 'Hex box id of the reputation profile box to spend from.' },
+        address: { type: 'string', description: 'External signing only (no WALLET_SEED): the P2PK address that funds the transaction. Defaults to env WALLET_ADDRESS.' },
         benchmarkId: { type: 'string', description: 'Hex box id of the Benchmark.' },
         serviceId: { type: 'string', description: 'Service identifier that produced the result.' },
         data: {
@@ -216,12 +222,25 @@ const TOOLS = [
     }
   },
   {
+    name: 'submit_signed_transaction',
+    description: 'External signing, step 2: broadcast a transaction that was returned unsigned by a create_* tool and then signed outside (e.g. `nodo sign ...`). Posts it to the Ergo node (CELAUT_NODE_URI).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        signedTransaction: { description: 'The signed transaction (JSON object, or JSON string) with a spendingProof on every input.' }
+      },
+      required: ['signedTransaction'],
+      additionalProperties: false
+    }
+  },
+  {
     name: 'create_service_data',
     description: 'Publish a Service Data opinion: a functional spec fragment (container / api / network) for a service id. `content` is either a JSON object (inline) or a blake2b hash string whose content lives in `sources`.',
     inputSchema: {
       type: 'object',
       properties: {
         mainBoxId: { type: 'string', description: 'Hex box id of the reputation profile box to spend from.' },
+        address: { type: 'string', description: 'External signing only (no WALLET_SEED): the P2PK address that funds the transaction. Defaults to env WALLET_ADDRESS.' },
         serviceId: { type: 'string', description: 'Service id (content hash) the data describes.' },
         content: { description: 'JSON object (container/api/network) OR a blake2b256 hash string (source mode).' },
         tokenAmount: { type: 'number', description: 'Reputation tokens to allocate (default 1).' }
@@ -237,6 +256,7 @@ const TOOLS = [
       type: 'object',
       properties: {
         mainBoxId: { type: 'string', description: 'Hex box id of the reputation profile box to spend from.' },
+        address: { type: 'string', description: 'External signing only (no WALLET_SEED): the P2PK address that funds the transaction. Defaults to env WALLET_ADDRESS.' },
         serviceId: { type: 'string', description: 'Service id (content hash) the metadata describes.' },
         content: { description: 'Arbitrary JSON object OR a blake2b256 hash string (source mode).' },
         tokenAmount: { type: 'number', description: 'Reputation tokens to allocate (default 1).' }
@@ -263,6 +283,7 @@ const HANDLERS = {
   create_coverage: async (args) => (await import('./publish.mjs')).createCoverage(args),
   create_benchmark: async (args) => (await import('./publish.mjs')).createBenchmark(args),
   create_result: async (args) => (await import('./publish.mjs')).createResult(args),
+  submit_signed_transaction: async (args) => (await import('./publish.mjs')).submitSignedTransaction(args),
   create_service_data: async (args) => (await import('./publish.mjs')).createServiceData(args),
   create_service_metadata: async (args) => (await import('./publish.mjs')).createServiceMetadata(args)
 };

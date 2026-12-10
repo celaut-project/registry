@@ -22,10 +22,12 @@ import { ApiError } from './types';
 import { create_profile, create_opinion } from 'reputation-system';
 import type { RPBox } from 'source-application';
 import {
-  OBJECTIVE_TYPE_ID,
-  COVERAGE_TYPE_ID,
-  BENCHMARK_TYPE_ID,
-  RESULT_TYPE_ID,
+  buildObjectiveOpinion,
+  buildCoverageOpinion,
+  buildBenchmarkOpinion,
+  buildResultOpinion
+} from './registry/core.mjs';
+import {
   SERVICE_DATA_TYPE_ID,
   SERVICE_METADATA_TYPE_ID,
   STRICT_DEFINITION_TYPE_ID,
@@ -113,28 +115,18 @@ class ErgoDataProvider implements DataProvider {
   }
 
   async createObjective(input: ObjectiveCreationInput): Promise<string> {
-    // Nota: create_opinion suele requerir un tokenAmount (usamos reputationSupply o 1 por defecto)
-    // y, opcionalmente, un objeto al que hace referencia. Si es un objetivo raíz, se suele apuntar a sí misma o usar un ID vacío.
-    if (!/^[0-9a-fA-F]{4,}$/.test(OBJECTIVE_TYPE_ID)) {
-      throw new Error('OBJECTIVE_TYPE_ID is still a placeholder; mint the Objective Type NFT and set it in src/lib/registry/core.mjs');
+    const { typeNftId, objectPointer, content } = buildObjectiveOpinion(input);
+    if (!/^[0-9a-fA-F]{4,}$/.test(typeNftId)) {
+      throw new Error('Objective Type NFT id is still a placeholder; mint it and set it in src/lib/registry/core.mjs');
     }
     const txId = await create_opinion(
       'https://api.ergoplatform.com',
       input.tokenAmount ?? 1,
-      OBJECTIVE_TYPE_ID,
-      '', // ID del objetivo. Un objetivo no apunta a nada en concreto.
+      typeNftId,
+      objectPointer,
       true,
-      {
-        name: input.name,
-        prose: input.prose,
-        formal: input.formal ?? '',
-        tags: input.tags,
-        domain: input.domain,
-        extended_objective_boxes: input.extendedObjectiveBoxIds,
-        source_hash: input.sourceHash ?? null
-      },
+      content,
       LOCKED,
-      // create_opinion requiere una RPBox. Si no viene en el input, se necesita una alternativa global o lanzar error.
       getMainBox((input as any).mainBox, 'objective')
     );
 
@@ -146,22 +138,14 @@ class ErgoDataProvider implements DataProvider {
   }
 
   async createCoverage(input: CoverageCreationInput): Promise<string> {
-    // A coverage may target either the objective (default) or one of its
-    // benchmarks. When `benchmarkId` is set, the opinion points at the
-    // benchmark box and records the benchmark id in its payload.
-    const targetBenchmark = !!input.benchmarkId;
-    const objectPointer = targetBenchmark ? input.benchmarkId! : input.objectiveBoxId;
+    const { typeNftId, objectPointer, content } = buildCoverageOpinion(input);
     const txId = await create_opinion(
       'https://api.ergoplatform.com',
       input.tokenAmount ?? 1,
-      COVERAGE_TYPE_ID,
+      typeNftId,
       objectPointer,
       true,
-      {
-        objective_box_id: input.objectiveBoxId,
-        benchmark_id: input.benchmarkId ?? null,
-        service_id: input.serviceId ?? null
-      },
+      content,
       LOCKED,
       getMainBox(input.mainBox, 'coverage')
     );
@@ -174,30 +158,14 @@ class ErgoDataProvider implements DataProvider {
   }
 
   async createBenchmark(input: BenchmarkCreationInput): Promise<string> {
+    const { typeNftId, objectPointer, content } = buildBenchmarkOpinion(input);
     const txId = await create_opinion(
       'https://api.ergoplatform.com',
       input.tokenAmount ?? 1,
-      BENCHMARK_TYPE_ID,
-      input.objectiveBoxId,
+      typeNftId,
+      objectPointer,
       true,
-      {
-        objective_box_id: input.objectiveBoxId,
-        name: input.name,
-        description: input.description,
-        case_descriptors: input.caseDescriptors.map((d) => ({
-          name: d.name,
-          description: d.description
-        })),
-        // Emit the canonical snake_case `higher_is_better` declared by the
-        // benchmark Type-NFT schema so external tooling (and our own reader)
-        // resolve the metric direction instead of seeing `undefined`.
-        performance_metrics: input.performanceMetrics.map((m) => ({
-          name: m.name,
-          description: m.description,
-          higher_is_better: m.higherIsBetter
-        })),
-        source_hash: input.sourceHash ?? null
-      },
+      content,
       LOCKED,
       getMainBox(input.mainBox, 'benchmark')
     );
@@ -210,26 +178,14 @@ class ErgoDataProvider implements DataProvider {
   }
 
   async createResult(input: ResultCreationInput): Promise<string> {
+    const { typeNftId, objectPointer, content } = buildResultOpinion(input);
     const txId = await create_opinion(
       'https://api.ergoplatform.com',
       input.tokenAmount ?? 1,
-      RESULT_TYPE_ID,
-      input.benchmarkId,
+      typeNftId,
+      objectPointer,
       true,
-      {
-        benchmark_id: input.benchmarkId,
-        service_id: input.serviceId,
-        // The performance tensor: an array of CaseExecutionData, each with
-        // caseMeta (positional to caseDescriptors) and metricsValues
-        // (positional to performanceMetrics).
-        data: input.data.map((c) => ({
-          case_meta: c.caseMeta,
-          metrics_values: c.metricsValues
-        })),
-        notes: input.notes,
-        timestamp: input.timestamp ?? Math.floor(Date.now() / 1000),
-        source_hash: input.sourceHash ?? null
-      },
+      content,
       LOCKED,
       getMainBox(input.mainBox, 'result')
     );
