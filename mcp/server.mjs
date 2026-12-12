@@ -3,8 +3,8 @@
  * Celaut Registry MCP server.
  *
  * Exposes the data-fetching surface of the Celaut Registry over MCP stdio
- * transport, and the publish tools of mcp/publish.mjs (off until
- * CELAUT_REPUTATION_WRITES=1; see src/lib/registry/proofTx.mjs).
+ * transport, and the publish tools of mcp/publish.mjs (they use create_opinion of
+ * reputation-system; see src/lib/registry/opinionTx.mjs).
  *
  * This file is deliberately THIN: every `load_*` function lives in the shared,
  * framework-agnostic registry core at `src/lib/registry/core.mjs` (the same
@@ -40,8 +40,8 @@ import {
   loadBenchmarkCoverages,
   loadServiceData,
   loadServiceMetadata,
-  loadStrictDefinitions,
-  loadStrictDefinition,
+  loadNetworkDefinitions,
+  loadNetworkDefinition,
   loadTrustFrameworks
 } from '../src/lib/registry/core.mjs';
 
@@ -62,15 +62,26 @@ export function describeOpinionTypes() {
 
 const ID = (what) => ({
   type: 'string',
-  description: `${what}: an id <type>:<digest> (64 hex, a colon, the digest in hex). It is not a box id.`
+  description: `${what}: an id <Hash.type>:<Hash.value> in base 16 (an objective, a network and a benchmark have the hash blake2b-256: 64 hex, a colon, 64 hex). It is not a box id.`
 });
+const NETWORK_FORMAL = {
+  type: 'object',
+  description: 'The formal of a network: { actions: { <action name>: <text> }, peer_discovery: <text>, protocol: <text> }.',
+  properties: {
+    actions: { type: 'object', additionalProperties: { type: 'string' } },
+    peer_discovery: { type: 'string' },
+    protocol: { type: 'string' }
+  },
+  required: ['actions', 'peer_discovery', 'protocol'],
+  additionalProperties: false
+};
 const PUBLISH_COMMON = {
   mainBoxId: { type: 'string', description: 'Hex box id of the reserve box of your proof (R5 = its proof token id), in the new contract.' },
   address: { type: 'string', description: 'External signing only (no WALLET_SEED): the P2PK address that funds the transaction. Defaults to env WALLET_ADDRESS.' },
   tokenAmount: { type: 'number', description: 'Proof tokens to give to the opinion: its weight (default 1).' },
   positive: { type: 'boolean', description: 'Polarity (R8). Default true. false is a negative opinion (a dispute).' },
   locked: { type: 'boolean', description: 'R6 locked (default true).' },
-  mode: { type: 'string', enum: ['inline', 'id'], description: 'R6 id. Default: inline if the box fits in 4096 bytes, else id (R9 = the blake2b-256 digest; you must make the content bytes available by that digest).' }
+  mode: { type: 'string', enum: ['inline', 'id'], description: 'R6 id. Default: inline if the content has 2048 bytes or less, else id (R9 = the blake2b-256 digest; you must make the content bytes available by that digest). A benchmark and a result are always in mode id.' }
 };
 const SERVICE_ID = ID('The service id, with its hash type');
 
@@ -159,32 +170,31 @@ const TOOLS = [
     }
   },
   {
-    name: 'load_strict_definitions',
-    description: 'Load the strict definitions (tag, prose, formal), one per definition id (the id of its formal). With definitionId, only that one.',
+    name: 'load_network_definitions',
+    description: 'Load the network definitions (name, prose, formal), one per network id (the id of the canonical bytes of its formal). With networkId, only that one.',
     inputSchema: {
       type: 'object',
-      properties: { definitionId: ID('Optional strict definition id') },
+      properties: { networkId: ID('Optional network definition id') },
       additionalProperties: false
     }
   },
   {
     name: 'load_trust_frameworks',
-    description: 'Load the dependency-trust-framework assessments of a network strict definition. A framework whose action names are not the actions of the formal is dropped.',
+    description: 'Load the dependency-trust-framework assessments of a network definition. A framework whose action names are not the actions of the formal is dropped.',
     inputSchema: {
       type: 'object',
-      properties: { definitionId: ID('The strict definition id (kind network)') },
-      required: ['definitionId'],
+      properties: { networkId: ID('The network definition id') },
+      required: ['networkId'],
       additionalProperties: false
     }
   },
   // ── Publish (state-mutating) tools ──────────────────────────────────────
-  // They build opinions of the new reputation layout (src/lib/registry/proofTx.mjs).
-  // They are off until CELAUT_REPUTATION_WRITES=1 (testnet or mock chain only).
+  // They build opinions with create_opinion of reputation-system (src/lib/registry/opinionTx.mjs).
   // Signing mode: WALLET_SEED set -> signed and submitted here; not set -> the unsigned
   // tx is returned, then give it back signed to submit_signed_transaction. See publish.mjs.
   {
     name: 'create_objective',
-    description: 'Publish an Objective. R5 = the id of the formal (the formal is required); R9 = the canonical JSON {domain, extends, formal, name, prose, source, tags}.',
+    description: 'Publish an Objective. R5 = the 32 bytes of the digest of the formal (the formal is required); the content is the canonical JSON (RFC 8785) {domain, extends, formal, name, prose, source, tags}. A content of more than 2048 bytes goes in mode id.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -203,7 +213,7 @@ const TOOLS = [
   },
   {
     name: 'create_coverage',
-    description: 'Publish that a service solves an Objective (objective-coverage), or, with benchmarkId, that it RUNS that Benchmark (benchmark-runner). R9 = the service id text.',
+    description: 'Publish that a service solves an Objective (objective-coverage), or, with benchmarkId, that it RUNS that Benchmark (benchmark-runner). The content is the bytes Hash.type then Hash.value of the service.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -218,7 +228,7 @@ const TOOLS = [
   },
   {
     name: 'create_benchmark',
-    description: 'Publish a Benchmark of an Objective. R5 = the objective id; the benchmark id is the id of the content.',
+    description: 'Publish a Benchmark of an Objective, always in mode id. R5 = the 32 bytes of the objective id; the benchmark id is the id of the content. The result has contentHex: make it available by its digest (for example a file-source).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -226,8 +236,8 @@ const TOOLS = [
         objectiveId: ID('The objective id'),
         name: { type: 'string', description: 'Benchmark name.' },
         description: { type: 'string', description: 'Benchmark description (CommonMark).' },
-        caseDescriptors: { type: 'array', description: 'Ordered case descriptors: [{ name, description }].', items: { type: 'object' } },
-        performanceMetrics: { type: 'array', description: 'Ordered metrics: [{ name, description, higherIsBetter }].', items: { type: 'object' } },
+        caseDescriptors: { type: 'array', description: 'Ordered case descriptors: [{ name, description, unit }]. The unit is required.', items: { type: 'object' } },
+        performanceMetrics: { type: 'array', description: 'Ordered metrics: [{ name, description, unit, higherIsBetter }]. The unit is required.', items: { type: 'object' } },
         source: ID('Optional id of a file with more data')
       },
       required: ['mainBoxId', 'objectiveId', 'name'],
@@ -236,7 +246,7 @@ const TOOLS = [
   },
   {
     name: 'create_result',
-    description: 'Publish a Result: the measurements of a service on a Benchmark. R5 = the benchmark id. Large results use mode id.',
+    description: 'Publish a Result: the measurements of a service on a Benchmark, always in mode id. R5 = the 32 bytes of the benchmark id. Each value is an integer in the unit of its case descriptor or metric.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -245,12 +255,12 @@ const TOOLS = [
         serviceId: SERVICE_ID,
         data: {
           type: 'array',
-          description: 'Per-case data: [{ caseMeta: number[], metricsValues: number[] }], in the order of the benchmark.',
+          description: 'Per-case data: [{ caseMeta: integer[], metricsValues: integer[] }], in the order of the benchmark.',
           items: {
             type: 'object',
             properties: {
-              caseMeta: { type: 'array', items: { type: 'number' } },
-              metricsValues: { type: 'array', items: { type: 'number' } }
+              caseMeta: { type: 'array', items: { type: 'integer' } },
+              metricsValues: { type: 'array', items: { type: 'integer' } }
             }
           }
         },
@@ -263,30 +273,29 @@ const TOOLS = [
     }
   },
   {
-    name: 'create_strict_definition',
-    description: 'Publish a strict definition {kind, tag, prose, formal}. R5 = the id of the formal (a string). For kind network the formal is the JSON text {actions, peer_discovery, protocol}.',
+    name: 'create_network_definition',
+    description: 'Publish a network definition {formal, name, prose}. R5 = the 32 bytes of the digest of the canonical bytes of the formal, an object {actions, peer_discovery, protocol}.',
     inputSchema: {
       type: 'object',
       properties: {
         ...PUBLISH_COMMON,
-        kind: { type: 'string', enum: ['benchmark', 'network', 'objective'] },
-        tag: { type: 'string', description: '<kind>:<slug>, slug in lowercase letters and digits with "-".' },
+        name: { type: 'string', description: 'A short name of the network, for a person.' },
         prose: { type: 'string', description: 'Text for a person (CommonMark).' },
-        formal: { type: 'string', description: 'The formal: a string that is not empty.' }
+        formal: NETWORK_FORMAL
       },
-      required: ['mainBoxId', 'kind', 'tag', 'prose', 'formal'],
+      required: ['mainBoxId', 'name', 'prose', 'formal'],
       additionalProperties: false
     }
   },
   {
     name: 'create_trust_framework',
-    description: 'Publish a dependency-trust-framework assessment of a network strict definition. One item per action of the formal: trust 1..3, access 1..2.',
+    description: 'Publish a dependency-trust-framework assessment of a network definition. One item per action of the formal: trust 1..3, access 1..2.',
     inputSchema: {
       type: 'object',
       properties: {
         ...PUBLISH_COMMON,
-        definitionId: ID('The strict definition id (kind network)'),
-        networkFormal: { type: 'string', description: 'Optional: the formal of the definition, to check that the names are its actions.' },
+        networkId: ID('The network definition id'),
+        networkFormal: { ...NETWORK_FORMAL, description: 'Optional: the formal of the network, to check that the names are its actions.' },
         actions: {
           type: 'array',
           items: {
@@ -296,7 +305,7 @@ const TOOLS = [
           }
         }
       },
-      required: ['mainBoxId', 'definitionId', 'actions'],
+      required: ['mainBoxId', 'networkId', 'actions'],
       additionalProperties: false
     }
   },
@@ -333,7 +342,7 @@ const TOOLS = [
   },
   {
     name: 'create_opinion',
-    description: 'Publish a generic opinion of a registry type, for example a dispute: positive false (the default here) with the same object and content as the opinion that it disputes. object and content are UTF-8 text, or base 16 with hex: true.',
+    description: 'Publish a generic opinion of a registry type, for example a dispute: positive false (the default here) with the same object and content as the opinion that it disputes. object and content are UTF-8 text, or base 16 with hex: true (the bytes of a Service id are Hash.type then Hash.value).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -378,17 +387,17 @@ const HANDLERS = {
     loadObjectiveTree(objectiveId, undefined, { inherit: inherit !== false }),
   load_service_data: async ({ serviceId }) => loadServiceData(serviceId),
   load_service_metadata: async ({ serviceId }) => loadServiceMetadata(serviceId),
-  load_strict_definitions: async ({ definitionId } = {}) =>
-    definitionId ? [await loadStrictDefinition(definitionId)].filter(Boolean) : loadStrictDefinitions(),
-  load_trust_frameworks: async ({ definitionId }) =>
-    loadTrustFrameworks(definitionId, undefined, { definition: await loadStrictDefinition(definitionId) }),
+  load_network_definitions: async ({ networkId } = {}) =>
+    networkId ? [await loadNetworkDefinition(networkId)].filter(Boolean) : loadNetworkDefinitions(),
+  load_trust_frameworks: async ({ networkId }) =>
+    loadTrustFrameworks(networkId, undefined, { definition: await loadNetworkDefinition(networkId) }),
   // Publish handlers lazy-import the publish surface so the read-only tools keep
   // working even if the reputation-system/node dependency is unavailable.
   create_objective: async (args) => (await publish()).createObjective(args),
   create_coverage: async (args) => (await publish()).createCoverage(args),
   create_benchmark: async (args) => (await publish()).createBenchmark(args),
   create_result: async (args) => (await publish()).createResult(args),
-  create_strict_definition: async (args) => (await publish()).createStrictDefinition(args),
+  create_network_definition: async (args) => (await publish()).createNetworkDefinition(args),
   create_trust_framework: async (args) => (await publish()).createTrustFramework(args),
   create_service_data: async (args) => (await publish()).createServiceData(args),
   create_service_metadata: async (args) => (await publish()).createServiceMetadata(args),

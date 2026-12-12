@@ -21,6 +21,20 @@
  * this repository; a node does not need them). Their R4 and the ErgoTree come from
  * `opinionTypes.generated.mjs` (scripts/opinion-types.mjs). No R4 is typed by hand.
  *
+ * Each content is written and read as the formal of its type says:
+ *
+ *   - a JSON content is the canonical form of RFC 8785, and a reader refuses a content
+ *     that is not exactly that form (`canonicalize`, `parseCanonicalJson`);
+ *   - bytes inside a JSON content are in base 16 (digits 0-9 and letters a-f);
+ *   - an id of a Service or of a file is Hash.type then Hash.value (the two have the
+ *     same length), in bytes in R5 and in R9, and in base 16 inside a JSON content;
+ *   - a number of a content is an integer from -(2^53-1) to 2^53-1.
+ *
+ * In the code of the application an id is the text `<Hash.type>:<Hash.value>` in base 16
+ * (the form of rule 6.3 of nodo). The functions `idToBytes` and `idFromBytes` convert
+ * it to the bytes of the formal. The id of an objective, of a network and of a
+ * benchmark has the hash blake2b-256 and its digest is the object (32 bytes).
+ *
  * It is plain ESM with no Svelte/Vite/`reputation-system` dependency, so it loads
  * unchanged in the Vite web app, the MCP server (`mcp/*.mjs`) and plain Node.
  */
@@ -45,7 +59,7 @@ export const TYPE = Object.freeze({
   RESULT: 'benchmark-result',
   COVERAGE: 'objective-coverage',
   RUNNER: 'benchmark-runner',
-  STRICT_DEFINITION: 'strict-definition',
+  NETWORK_DEFINITION: 'network-definition',
   TRUST_FRAMEWORK: 'dependency-trust-framework',
   SERVICE_DATA: 'service-data',
   SERVICE_METADATA: 'service-metadata'
@@ -67,7 +81,12 @@ export const DEFAULT_EXPLORER_API =
 
 /** An Ergo box holds at most 4096 bytes; a reader skips an R9 that is larger. */
 export const MAX_R9_BYTES = 4096;
-const MAX_BOX_BYTES = 4096;
+/**
+ * The most bytes of content that stay in R9 when the mode is `auto`: the same value as
+ * MAX_INLINE_CONTENT_BYTES of reputation-system (a test checks it). A larger content goes in
+ * mode id.
+ */
+export const MAX_INLINE_CONTENT_BYTES = 2048;
 const LIMIT_PER_PAGE = 100;
 
 // ── Bytes and ids ───────────────────────────────────────────────────────────
@@ -91,26 +110,73 @@ export function hexToBytes(h) {
 
 export const bytesToHex = (b) => hex.encode(b);
 
+/** True for base 16 as a content gives it: the digits 0-9 and the letters a-f, two for each byte. */
+export const isHex = (v) => typeof v === 'string' && /^(?:[0-9a-f]{2})*$/.test(v);
+
 export const blake2bHex = (bytes) => hex.encode(blake2b256(bytes));
 
 /** The id `<type>:<digest>` (rule 6.3) of bytes, with blake2b-256. */
 export const idOfBytes = (bytes) => `${HASH_TYPE}:${blake2bHex(bytes)}`;
 
-/** An id `<type>:<digest>`: 64 hex for the type, an even count of hex for the digest. */
-const ANY_ID_RE = /^[0-9a-f]{64}:(?:[0-9a-f]{2})+$/;
+/**
+ * An id `<Hash.type>:<Hash.value>`: base 16 with a digit pair for each byte, and the two parts have the
+ * same length (a rule of Hash in celaut.proto).
+ */
+export function isId(v) {
+  if (typeof v !== 'string') return false;
+  const m = /^((?:[0-9a-f]{2})+):((?:[0-9a-f]{2})+)$/.exec(v);
+  return m !== null && m[1].length === m[2].length;
+}
 const BLAKE2B_ID_RE = new RegExp(`^${HASH_TYPE}:[0-9a-f]{64}$`);
 
-/** True for an id `<type>:<digest>` with any hash type. */
-export const isId = (v) => typeof v === 'string' && ANY_ID_RE.test(v);
 /** True for an id `<blake2b type>:<blake2b digest>`. */
 export const isBlake2bId = (v) => typeof v === 'string' && BLAKE2B_ID_RE.test(v);
-/** True for a service id. The type of the hash stays in the text (rule 6.4). */
+/** True for a service id: an id with any hash (rule 6.4). */
 export const isServiceId = isId;
+
+/** The bytes Hash.type then Hash.value of an id. */
+export function idToBytes(id) {
+  if (!isId(id)) throw new Error(`Not an id <Hash.type>:<Hash.value> (got ${id})`);
+  return hex.decode(id.replace(':', ''));
+}
+
+/** The id of the bytes Hash.type then Hash.value, or undefined if they are not that form. */
+export function idFromBytes(bytes) {
+  if (!(bytes instanceof Uint8Array) || bytes.length < 2 || bytes.length % 2 !== 0) return undefined;
+  const h = bytesToHex(bytes);
+  return `${h.slice(0, h.length / 2)}:${h.slice(h.length / 2)}`;
+}
+
+/** The id Hash.type then Hash.value in base 16 with no colon (the form inside a JSON content). */
+export function idToHex(id) {
+  idToBytes(id);
+  return id.replace(':', '');
+}
+
+/** The id of a text in base 16 (Hash.type then Hash.value), or undefined. */
+export function idFromHex(text) {
+  if (!isHex(text) || text.length === 0) return undefined;
+  const id = `${text.slice(0, text.length / 2)}:${text.slice(text.length / 2)}`;
+  return isId(id) ? id : undefined;
+}
+
+/** The 32 bytes of the digest of a blake2b-256 id: the object of an opinion about it. */
+export function objectOfId(id) {
+  if (!isBlake2bId(id)) throw new Error(`Not an id with blake2b-256 (got ${id})`);
+  return hex.decode(id.slice(HASH_TYPE.length + 1));
+}
+
+/** The blake2b-256 id of the 32 bytes of an object. */
+export const idOfObject = (object) => `${HASH_TYPE}:${bytesToHex(object)}`;
 
 /** The objective id: the id of the UTF-8 bytes of the formal of the objective. */
 export const objectiveIdOf = (formal) => idOfBytes(utf8Bytes(formal));
-/** The strict definition id: the id of the UTF-8 bytes of its member formal. */
-export const definitionIdOf = objectiveIdOf;
+
+/**
+ * The id of an opinion (the concept opinion-id of reputation-system): the blake2b-256 digest of its
+ * content. A test checks that `opinionId` of the library gives the same bytes.
+ */
+export const opinionIdOf = (content) => idOfBytes(content);
 
 // ── Strict JSON (the content rule of the JSON types) ──────────────────────────
 //
@@ -257,15 +323,65 @@ export function parseStrictJson(text) {
 }
 
 /** The content bytes as a strict JSON object, or undefined. */
-function jsonObjectOf(bytes) {
+// ── Canonical JSON (RFC 8785) ────────────────────────────────────────────────
+
+/**
+ * The text of a JSON value in the canonical form of RFC 8785 (section 3.2): no white space, the
+ * members of each object in the order of the UTF-16 code units of their names, the strings and
+ * the numbers as ECMAScript writes them (`JSON.stringify`, the form that the RFC takes from it).
+ * It accepts null, Boolean, string, finite number, JsonNumber, array and plain object (a member
+ * whose value is `undefined` is not written).
+ */
+export function canonicalize(value) {
+  if (value === null) return 'null';
+  if (isNum(value)) return canonicalize(value.value);
+  switch (typeof value) {
+    case 'boolean':
+      return value ? 'true' : 'false';
+    case 'string':
+      return JSON.stringify(value);
+    case 'number':
+      if (!Number.isFinite(value)) throw new Error('canonicalize: a number must be finite');
+      return JSON.stringify(value);
+    case 'object': {
+      if (Array.isArray(value)) return `[${value.map(canonicalize).join(',')}]`;
+      const names = Object.keys(value).filter((k) => value[k] !== undefined).sort();
+      return `{${names.map((k) => `${JSON.stringify(k)}:${canonicalize(value[k])}`).join(',')}}`;
+    }
+    default:
+      throw new Error(`canonicalize: cannot write a value of the type ${typeof value}`);
+  }
+}
+
+/**
+ * The bytes of the canonical form of a value (UTF-8). The writer of every JSON type uses it, so
+ * one content gives one byte string, and one id.
+ */
+export const canonicalJson = (value) => utf8Bytes(canonicalize(value));
+
+/**
+ * The JSON value of bytes that are exactly its canonical form, or undefined. A reader refuses a
+ * content with another form: white space, a member out of order, an escape that the canonical
+ * form does not use, a number that is not in the form of ECMAScript, a member two times, or a
+ * lone surrogate.
+ */
+export function parseCanonicalJson(bytes) {
   const text = bytes ? utf8Text(bytes) : undefined;
   if (text === undefined) return undefined;
   try {
-    const v = parseStrictJson(text);
-    return v && typeof v === 'object' && !Array.isArray(v) && !isNum(v) ? v : undefined;
+    const value = parseStrictJson(text);
+    // Compare the bytes: a decoder removes a byte order mark that the content must not have.
+    const canon = utf8Bytes(canonicalize(value));
+    return canon.length === bytes.length && canon.every((b, j) => b === bytes[j]) ? value : undefined;
   } catch {
     return undefined;
   }
+}
+
+/** The content bytes as a JSON object in the canonical form, or undefined. */
+function jsonObjectOf(bytes) {
+  const v = parseCanonicalJson(bytes);
+  return v && typeof v === 'object' && !Array.isArray(v) && !isNum(v) ? v : undefined;
 }
 
 const hasExactly = (obj, names) => {
@@ -273,9 +389,11 @@ const hasExactly = (obj, names) => {
   const want = [...names].sort();
   return keys.length === want.length && keys.every((k, j) => k === want[j]);
 };
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v) && !isNum(v);
 const isStr = (v) => typeof v === 'string';
 const isStrArray = (v) => Array.isArray(v) && v.every(isStr);
-const isSourceValue = (v) => v === null || isId(v);
+/** An integer from -(2^53-1) to 2^53-1 (a content has only canonical numbers, so no float is here). */
+const isSafeInt = (v) => isNum(v) && Number.isSafeInteger(v.value);
 const numValue = (v) => (isNum(v) ? v.value : NaN);
 
 const compareBytes = (a, b) => {
@@ -284,30 +402,10 @@ const compareBytes = (a, b) => {
   for (let j = 0; j < Math.min(x.length, y.length); j++) if (x[j] !== y[j]) return x[j] - y[j];
   return x.length - y.length;
 };
-
-/**
- * Canonical JSON bytes: members sorted by their bytes, no white space. The writer of
- * every JSON type uses it, so one content gives one byte string (and one id).
- */
-export function canonicalJson(value) {
-  const enc = (v) => {
-    if (v === null) return 'null';
-    if (isNum(v)) return v.raw;
-    if (typeof v === 'number') {
-      if (!Number.isFinite(v)) throw new Error('canonicalJson: a number must be finite');
-      return JSON.stringify(v);
-    }
-    if (typeof v === 'boolean') return v ? 'true' : 'false';
-    if (typeof v === 'string') return JSON.stringify(v);
-    if (Array.isArray(v)) return `[${v.map(enc).join(',')}]`;
-    if (typeof v === 'object') {
-      const keys = Object.keys(v).filter((k) => v[k] !== undefined).sort(compareBytes);
-      return `{${keys.map((k) => `${JSON.stringify(k)}:${enc(v[k])}`).join(',')}}`;
-    }
-    throw new Error(`canonicalJson: cannot encode ${typeof v}`);
-  };
-  return utf8Bytes(enc(value));
-}
+/** True if the strings are in strict order by their bytes: sorted, with no item two times. */
+const isSortedUnique = (list) => list.every((s, j) => j === 0 || compareBytes(list[j - 1], s) < 0);
+/** The list sorted by the bytes of its strings, with no repeat. */
+const sortedUnique = (list) => [...new Set(list)].sort(compareBytes);
 
 // ── Registers ───────────────────────────────────────────────────────────────
 
@@ -417,7 +515,7 @@ export function parseOpinionBox(box) {
     tokenId,
     amount: Number(amount),
     object: r5,
-    objectText: utf8Text(r5),
+    objectHex: bytesToHex(r5),
     locked,
     mode: idMode ? 'id' : 'inline',
     ownerHex: bytesToHex(r7),
@@ -430,6 +528,7 @@ export function parseOpinionBox(box) {
     creationHeight: box.creationHeight ?? box.settlementHeight ?? box.inclusionHeight ?? 0
   };
 }
+
 
 // ── Content of mode id ──────────────────────────────────────────────────────
 
@@ -502,17 +601,17 @@ export async function collectBoxes(r4Hex, objectBytes, limit = 100, explorerUri 
 }
 
 /**
- * The opinions of one type (and one object, if given), parsed and with their content
+ * The opinions of one type (and one object, if given: its bytes), parsed and with their content
  * resolved. The boxes that parseOpinionBox skips, and boxes of another type, are not in it.
  */
-export async function loadOpinions(typeName, objectText, explorerUri = DEFAULT_EXPLORER_API, { limit = 100 } = {}) {
-  const objectBytes = objectText === undefined ? undefined : utf8Bytes(objectText);
+export async function loadOpinions(typeName, objectBytes, explorerUri = DEFAULT_EXPLORER_API, { limit = 100 } = {}) {
+  const objectHex = objectBytes === undefined ? undefined : bytesToHex(objectBytes);
   const boxes = await collectBoxes(r4Of(typeName), objectBytes, limit, explorerUri);
   const ops = [];
   for (const box of boxes) {
     const op = parseOpinionBox(box);
     if (!op || op.type !== typeName) continue;
-    if (objectText !== undefined && op.objectText !== objectText) continue;
+    if (objectHex !== undefined && op.objectHex !== objectHex) continue;
     await resolveContent(op);
     ops.push(op);
   }
@@ -577,121 +676,151 @@ export async function loadProofReputation(tokenId, explorerUri = DEFAULT_EXPLORE
 }
 
 // ── Per-type content parsers (the reader rules of each formal) ─────────────────
+//
+// Each parser gives the content in the form that the application uses (ids as text
+// `<Hash.type>:<Hash.value>`, numbers as JavaScript numbers), or undefined if the bytes are not
+// exactly the content that the formal gives. `objectHex` is R5 in base 16: when it is given,
+// the parser also checks the rule that ties the content to the object.
 
-/** objective: the content gives the object (the id of content.formal). */
-export function parseObjectiveContent(bytes, objectText) {
+/** objective: the digest of content.formal gives the object. */
+export function parseObjectiveContent(bytes, objectHex) {
   const c = jsonObjectOf(bytes);
   if (!c || !hasExactly(c, ['domain', 'extends', 'formal', 'name', 'prose', 'source', 'tags'])) return undefined;
-  if (!isStr(c.domain) || !isStr(c.name) || !isStr(c.prose) || !isStrArray(c.tags)) return undefined;
+  if (!isStr(c.domain) || !isStr(c.name) || !isStr(c.prose) || !isStrArray(c.tags) || !isSortedUnique(c.tags)) return undefined;
   if (!isStr(c.formal) || c.formal.length === 0) return undefined;
-  if (!isSourceValue(c.source)) return undefined;
-  if (!isStrArray(c.extends)) return undefined;
-  for (let j = 1; j < c.extends.length; j++) if (compareBytes(c.extends[j - 1], c.extends[j]) >= 0) return undefined;
-  if (objectText !== undefined && objectiveIdOf(c.formal) !== objectText) return undefined;
-  return c;
+  if (!isStrArray(c.extends) || !c.extends.every((h) => isHex(h) && h.length === 64) || !isSortedUnique(c.extends)) return undefined;
+  const source = c.source === null ? null : idFromHex(c.source);
+  if (source === undefined) return undefined;
+  if (objectHex !== undefined && blake2bHex(utf8Bytes(c.formal)) !== objectHex) return undefined;
+  return {
+    domain: c.domain,
+    extends: c.extends.map((h) => `${HASH_TYPE}:${h}`),
+    formal: c.formal,
+    name: c.name,
+    prose: c.prose,
+    source,
+    tags: c.tags
+  };
 }
 
 /** objective-benchmark: the member objective is the object. */
-export function parseBenchmarkContent(bytes, objectText) {
+export function parseBenchmarkContent(bytes, objectHex) {
   const c = jsonObjectOf(bytes);
   const members = ['case_descriptors', 'description', 'name', 'objective', 'performance_metrics', 'source'];
   if (!c || !hasExactly(c, members)) return undefined;
-  if (!isStr(c.description) || !isStr(c.name) || !isStr(c.objective) || !isSourceValue(c.source)) return undefined;
-  if (objectText !== undefined && c.objective !== objectText) return undefined;
-  const caseOk = (d) => d && typeof d === 'object' && hasExactly(d, ['description', 'name']) && isStr(d.description) && isStr(d.name);
+  if (!isStr(c.description) || !isStr(c.name)) return undefined;
+  if (!isStr(c.objective) || !isHex(c.objective) || c.objective.length !== 64) return undefined;
+  const source = c.source === null ? null : idFromHex(c.source);
+  if (source === undefined) return undefined;
+  if (objectHex !== undefined && c.objective !== objectHex) return undefined;
+  const caseOk = (d) => isObj(d) && hasExactly(d, ['description', 'name', 'unit']) && [d.description, d.name, d.unit].every(isStr);
   const metricOk = (m) =>
-    m && typeof m === 'object' && hasExactly(m, ['description', 'higher_is_better', 'name']) &&
-    isStr(m.description) && isStr(m.name) && typeof m.higher_is_better === 'boolean';
+    isObj(m) &&
+    hasExactly(m, ['description', 'higher_is_better', 'name', 'unit']) &&
+    [m.description, m.name, m.unit].every(isStr) &&
+    typeof m.higher_is_better === 'boolean';
   if (!Array.isArray(c.case_descriptors) || !c.case_descriptors.every(caseOk)) return undefined;
   if (!Array.isArray(c.performance_metrics) || !c.performance_metrics.every(metricOk)) return undefined;
-  return c;
+  return {
+    caseDescriptors: c.case_descriptors.map((d) => ({ name: d.name, description: d.description, unit: d.unit })),
+    description: c.description,
+    name: c.name,
+    objectiveId: `${HASH_TYPE}:${c.objective}`,
+    performanceMetrics: c.performance_metrics.map((m) => ({
+      name: m.name,
+      description: m.description,
+      unit: m.unit,
+      higherIsBetter: m.higher_is_better
+    })),
+    source
+  };
 }
 
-/** benchmark-result. With the benchmark, a case whose lengths do not match is dropped. */
-export function parseResultContent(bytes, benchmark) {
+/**
+ * benchmark-result: the member benchmark is the object. With the benchmark (its case descriptors and
+ * metrics), a case whose lengths do not match is dropped.
+ */
+export function parseResultContent(bytes, objectHex, benchmark) {
   const c = jsonObjectOf(bytes);
-  if (!c || !hasExactly(c, ['data', 'notes', 'service', 'source', 'timestamp'])) return undefined;
-  if (!isStr(c.notes) || !isServiceId(c.service) || !isSourceValue(c.source)) return undefined;
-  if (!isNum(c.timestamp) || !/^(?:0|[1-9][0-9]*)$/.test(c.timestamp.raw)) return undefined;
+  if (!c || !hasExactly(c, ['benchmark', 'data', 'notes', 'service', 'source', 'timestamp'])) return undefined;
+  if (!isStr(c.benchmark) || !isHex(c.benchmark) || c.benchmark.length !== 64) return undefined;
+  if (objectHex !== undefined && c.benchmark !== objectHex) return undefined;
+  const service = isStr(c.service) ? idFromHex(c.service) : undefined;
+  const source = c.source === null ? null : idFromHex(c.source);
+  if (!isStr(c.notes) || service === undefined || source === undefined) return undefined;
+  if (!isSafeInt(c.timestamp) || c.timestamp.value < 0) return undefined;
   if (!Array.isArray(c.data)) return undefined;
-  const caseOk = (d) =>
-    d && typeof d === 'object' && !isNum(d) && hasExactly(d, ['case_meta', 'metrics_values']) &&
-    Array.isArray(d.case_meta) && d.case_meta.every(isNum) &&
-    Array.isArray(d.metrics_values) && d.metrics_values.every(isNum);
+  const intArray = (a) => Array.isArray(a) && a.every(isSafeInt);
+  const caseOk = (d) => isObj(d) && hasExactly(d, ['case_meta', 'metrics_values']) && intArray(d.case_meta) && intArray(d.metrics_values);
   if (!c.data.every(caseOk)) return undefined;
-  const cases = benchmark
-    ? c.data.filter(
+  const cases = c.data.map((d) => ({ caseMeta: d.case_meta.map(numValue), metricsValues: d.metrics_values.map(numValue) }));
+  const kept = benchmark
+    ? cases.filter(
         (d) =>
-          d.case_meta.length === (benchmark.caseDescriptors?.length ?? 0) &&
-          d.metrics_values.length === (benchmark.performanceMetrics?.length ?? 0)
+          d.caseMeta.length === (benchmark.caseDescriptors?.length ?? 0) &&
+          d.metricsValues.length === (benchmark.performanceMetrics?.length ?? 0)
       )
-    : c.data;
-  return { ...c, data: cases };
+    : cases;
+  return {
+    benchmarkId: `${HASH_TYPE}:${c.benchmark}`,
+    data: kept,
+    notes: c.notes,
+    serviceId: service,
+    source,
+    timestamp: c.timestamp.value
+  };
 }
 
-/** objective-coverage and benchmark-runner: the content is one service id, no other byte. */
-export function parseServiceIdContent(bytes, { blake2bOnly = false } = {}) {
-  const text = bytes ? utf8Text(bytes) : undefined;
-  if (text === undefined) return undefined;
-  return (blake2bOnly ? isBlake2bId(text) : isServiceId(text)) ? text : undefined;
+/** objective-coverage and benchmark-runner: the content is Hash.type then Hash.value of one Service, no other byte. */
+export function parseServiceIdContent(bytes) {
+  return idFromBytes(bytes);
 }
 
-const TAG_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-
-/** The network form of a strict-definition formal: {actions, peer_discovery, protocol}. */
-export function parseNetworkFormal(formal) {
-  let v;
-  try {
-    v = parseStrictJson(formal);
-  } catch {
-    return undefined;
-  }
-  if (!v || typeof v !== 'object' || Array.isArray(v) || isNum(v)) return undefined;
-  if (!hasExactly(v, ['actions', 'peer_discovery', 'protocol'])) return undefined;
+/** The formal of a network (a JSON value): {actions, peer_discovery, protocol}. */
+export function parseNetworkFormal(v) {
+  if (!isObj(v) || !hasExactly(v, ['actions', 'peer_discovery', 'protocol'])) return undefined;
   if (!isStr(v.peer_discovery) || !isStr(v.protocol)) return undefined;
   const a = v.actions;
-  if (!a || typeof a !== 'object' || Array.isArray(a) || isNum(a)) return undefined;
+  if (!isObj(a)) return undefined;
   const names = Object.keys(a);
   if (names.length === 0 || !names.every((k) => isStr(a[k]))) return undefined;
   return v;
 }
 
-/** strict-definition: the formal gives the object; the tag starts with kind + ':'. */
-export function parseStrictDefinitionContent(bytes, objectText) {
+/** network-definition: the canonical bytes of content.formal give the object. */
+export function parseNetworkDefinitionContent(bytes, objectHex) {
   const c = jsonObjectOf(bytes);
-  if (!c || !hasExactly(c, ['formal', 'kind', 'prose', 'tag'])) return undefined;
-  if (![c.formal, c.kind, c.prose, c.tag].every(isStr) || c.formal.length === 0) return undefined;
-  if (!['benchmark', 'network', 'objective'].includes(c.kind)) return undefined;
-  if (!c.tag.startsWith(`${c.kind}:`) || !TAG_SLUG.test(c.tag.slice(c.kind.length + 1))) return undefined;
-  if (objectText !== undefined && definitionIdOf(c.formal) !== objectText) return undefined;
-  if (c.kind === 'network' && !parseNetworkFormal(c.formal)) return undefined;
-  return c;
+  if (!c || !hasExactly(c, ['formal', 'name', 'prose'])) return undefined;
+  if (!isStr(c.name) || !isStr(c.prose) || !parseNetworkFormal(c.formal)) return undefined;
+  if (objectHex !== undefined && blake2bHex(canonicalJson(c.formal)) !== objectHex) return undefined;
+  return { formal: c.formal, name: c.name, prose: c.prose };
 }
 
 /** dependency-trust-framework. With the network formal, the names must be its actions. */
 export function parseTrustFrameworkContent(bytes, networkFormal) {
   const c = jsonObjectOf(bytes);
   if (!c || !hasExactly(c, ['actions']) || !Array.isArray(c.actions) || c.actions.length === 0) return undefined;
-  const seen = new Set();
+  const names = [];
   for (const a of c.actions) {
-    if (!a || typeof a !== 'object' || isNum(a) || !hasExactly(a, ['access', 'name', 'trust'])) return undefined;
-    if (!isStr(a.name) || seen.has(a.name)) return undefined;
-    seen.add(a.name);
-    if (![1, 2].includes(numValue(a.access)) || ![1, 2, 3].includes(numValue(a.trust))) return undefined;
+    if (!isObj(a) || !hasExactly(a, ['access', 'name', 'trust']) || !isStr(a.name)) return undefined;
+    if (!isSafeInt(a.access) || ![1, 2].includes(a.access.value)) return undefined;
+    if (!isSafeInt(a.trust) || ![1, 2, 3].includes(a.trust.value)) return undefined;
+    names.push(a.name);
   }
+  if (!isSortedUnique(names)) return undefined;
   if (networkFormal) {
     const want = Object.keys(networkFormal.actions);
-    if (want.length !== seen.size || !want.every((n) => seen.has(n))) return undefined;
+    if (want.length !== names.length || !want.every((n) => names.includes(n))) return undefined;
   }
-  return c;
+  return { actions: c.actions.map((a) => ({ name: a.name, trust: numValue(a.trust), access: numValue(a.access) })) };
 }
 
 /** service-metadata: {description, name, tags}. */
 export function parseServiceMetadataContent(bytes) {
   const c = jsonObjectOf(bytes);
   if (!c || !hasExactly(c, ['description', 'name', 'tags'])) return undefined;
-  if (!isStr(c.description) || !isStr(c.name) || !isStrArray(c.tags)) return undefined;
-  return c;
+  if (!isStr(c.description) || !isStr(c.name) || !isStrArray(c.tags) || !isSortedUnique(c.tags)) return undefined;
+  return { description: c.description, name: c.name, tags: c.tags };
 }
 
 // ── load_* (mirror src/lib/types shapes) ────────────────────────────────────
@@ -717,6 +846,9 @@ function objectiveEntity(g) {
   };
 }
 
+/** The id of an opinion that has 32 bytes of object: the blake2b-256 id of that object. */
+const objectIdOf = (op) => (op.object.length === 32 ? idOfObject(op.object) : undefined);
+
 /**
  * Every objective, one per objective id (the id of its formal). Many publishers can
  * publish on one objective: name and prose come from the heaviest positive opinion
@@ -724,20 +856,20 @@ function objectiveEntity(g) {
  */
 export async function loadObjectives(explorerUri = DEFAULT_EXPLORER_API) {
   const ops = await loadOpinions(TYPE.OBJECTIVE, undefined, explorerUri);
-  const items = ops.map((op) => ({ op, parsed: op.content ? parseObjectiveContent(op.content, op.objectText) : undefined }));
-  return groupByKey(items, (it) => (isBlake2bId(it.op.objectText) && !(it.op.content && !it.parsed) ? it.op.objectText : undefined))
+  const items = ops.map((op) => ({ op, parsed: op.content ? parseObjectiveContent(op.content, op.objectHex) : undefined }));
+  return groupByKey(items, (it) => (it.op.content && !it.parsed ? undefined : objectIdOf(it.op)))
     .filter((g) => g.best)
     .map(objectiveEntity);
 }
 
-/** The id of a benchmark or a result: the id of the content (in mode id, H:R9). */
+/** The id of a benchmark or a result: the id of the content (the concept opinion-id; in mode id, R9). */
 const contentIdOf = (op) => `${HASH_TYPE}:${op.contentDigest}`;
 
-/** The benchmarks of an objective (R5 = the objective id), one per benchmark id. */
+/** The benchmarks of an objective (R5 = its 32 bytes), one per benchmark id. */
 export async function loadBenchmarks(objectiveId, explorerUri = DEFAULT_EXPLORER_API) {
   if (!isBlake2bId(objectiveId)) return [];
-  const ops = await loadOpinions(TYPE.BENCHMARK, objectiveId, explorerUri);
-  const items = ops.map((op) => ({ op, parsed: op.content ? parseBenchmarkContent(op.content, objectiveId) : undefined }));
+  const ops = await loadOpinions(TYPE.BENCHMARK, objectOfId(objectiveId), explorerUri);
+  const items = ops.map((op) => ({ op, parsed: op.content ? parseBenchmarkContent(op.content, op.objectHex) : undefined }));
   return groupByKey(items, (it) => (it.op.content && !it.parsed ? undefined : contentIdOf(it.op)))
     .filter((g) => g.best)
     .map((g) => {
@@ -749,12 +881,8 @@ export async function loadBenchmarks(objectiveId, explorerUri = DEFAULT_EXPLORER
         objectiveId,
         name: c.name || 'Unnamed Benchmark',
         description: c.description,
-        caseDescriptors: c.case_descriptors.map((d) => ({ name: d.name, description: d.description })),
-        performanceMetrics: c.performance_metrics.map((m) => ({
-          name: m.name,
-          description: m.description,
-          higherIsBetter: m.higher_is_better
-        })),
+        caseDescriptors: c.caseDescriptors,
+        performanceMetrics: c.performanceMetrics,
         source: c.source ?? undefined,
         mode: g.best.op.mode,
         weight: g.weight,
@@ -764,13 +892,13 @@ export async function loadBenchmarks(objectiveId, explorerUri = DEFAULT_EXPLORER
 }
 
 /**
- * The results of a benchmark (R5 = the benchmark id). With `benchmark` (its case
+ * The results of a benchmark (R5 = the 32 bytes of its id). With `benchmark` (its case
  * descriptors and metrics), a case whose lengths do not match is dropped.
  */
 export async function loadResults(benchmarkId, explorerUri = DEFAULT_EXPLORER_API, { benchmark } = {}) {
   if (!isBlake2bId(benchmarkId)) return [];
-  const ops = await loadOpinions(TYPE.RESULT, benchmarkId, explorerUri);
-  const items = ops.map((op) => ({ op, parsed: op.content ? parseResultContent(op.content, benchmark) : undefined }));
+  const ops = await loadOpinions(TYPE.RESULT, objectOfId(benchmarkId), explorerUri);
+  const items = ops.map((op) => ({ op, parsed: op.content ? parseResultContent(op.content, op.objectHex, benchmark) : undefined }));
   return groupByKey(items, (it) => (it.op.content && !it.parsed ? undefined : contentIdOf(it.op)))
     .filter((g) => g.best)
     .map((g) => {
@@ -780,13 +908,10 @@ export async function loadResults(benchmarkId, explorerUri = DEFAULT_EXPLORER_AP
         boxId: g.best.op.boxId,
         profileId: g.best.op.tokenId,
         benchmarkId,
-        serviceId: c.service,
-        data: c.data.map((d) => ({
-          caseMeta: d.case_meta.map(numValue),
-          metricsValues: d.metrics_values.map(numValue)
-        })),
+        serviceId: c.serviceId,
+        data: c.data,
         notes: c.notes,
-        timestamp: numValue(c.timestamp),
+        timestamp: c.timestamp,
         source: c.source ?? undefined,
         mode: g.best.op.mode,
         weight: g.weight,
@@ -796,9 +921,9 @@ export async function loadResults(benchmarkId, explorerUri = DEFAULT_EXPLORER_AP
 }
 
 /** Opinions whose content is a service id, grouped by service and weighed. */
-async function loadServiceClaims(typeName, objectText, explorerUri, opts) {
-  const ops = await loadOpinions(typeName, objectText, explorerUri);
-  const items = ops.map((op) => ({ op, parsed: op.content ? parseServiceIdContent(op.content, opts) : undefined }));
+async function loadServiceClaims(typeName, objectBytes, explorerUri) {
+  const ops = await loadOpinions(typeName, objectBytes, explorerUri);
+  const items = ops.map((op) => ({ op, parsed: op.content ? parseServiceIdContent(op.content) : undefined }));
   return groupByKey(items, (it) => it.parsed)
     .filter((g) => g.best)
     .map((g) => ({
@@ -811,13 +936,13 @@ async function loadServiceClaims(typeName, objectText, explorerUri, opts) {
 }
 
 /**
- * Coverages of an objective: objective-coverage opinions (R5 = the objective id),
+ * Coverages of an objective: objective-coverage opinions (R5 = its 32 bytes),
  * one per service, plus the services of positive results of its benchmarks (indirect
  * coverages). A direct coverage wins over an indirect one of the same service.
  */
 export async function loadCoverages(objectiveId, explorerUri = DEFAULT_EXPLORER_API) {
   if (!isBlake2bId(objectiveId)) return [];
-  const direct = await loadServiceClaims(TYPE.COVERAGE, objectiveId, explorerUri);
+  const direct = await loadServiceClaims(TYPE.COVERAGE, objectOfId(objectiveId), explorerUri);
   const benchmarks = await loadBenchmarks(objectiveId, explorerUri);
   const resultLists = await Promise.all(benchmarks.map((b) => loadResults(b.id, explorerUri, { benchmark: b })));
   const seen = new Set(direct.map((c) => c.serviceId));
@@ -831,12 +956,12 @@ export async function loadCoverages(objectiveId, explorerUri = DEFAULT_EXPLORER_
 }
 
 /**
- * The services that RUN a benchmark: benchmark-runner opinions (R5 = the benchmark id),
+ * The services that RUN a benchmark: benchmark-runner opinions (R5 = the 32 bytes of its id),
  * one per service. A service with only a result is not a runner.
  */
 export async function loadBenchmarkCoverages(benchmarkId, explorerUri = DEFAULT_EXPLORER_API) {
   if (!isBlake2bId(benchmarkId)) return [];
-  const runners = await loadServiceClaims(TYPE.RUNNER, benchmarkId, explorerUri, { blake2bOnly: true });
+  const runners = await loadServiceClaims(TYPE.RUNNER, objectOfId(benchmarkId), explorerUri);
   return runners.map((r) => ({ ...r, benchmarkId }));
 }
 
@@ -1014,47 +1139,49 @@ function dedupeServices(coverages) {
   });
 }
 
-// ── Strict definitions and trust frameworks ─────────────────────────────────
+// ── Network definitions and trust frameworks ────────────────────────────────
 
-function definitionEntity(g) {
+function networkEntity(g) {
   const c = g.best.parsed;
   return {
     id: g.key,
     boxId: g.best.op.boxId,
     profileId: g.best.op.tokenId,
-    content: { kind: c.kind, tag: c.tag, prose: c.prose, formal: c.formal },
+    name: c.name,
+    prose: c.prose,
+    formal: c.formal,
     mode: g.best.op.mode,
     weight: g.weight,
     opinions: g.opinions
   };
 }
 
-/** Every strict definition, one per definition id (the id of its formal). */
-export async function loadStrictDefinitions(explorerUri = DEFAULT_EXPLORER_API) {
-  const ops = await loadOpinions(TYPE.STRICT_DEFINITION, undefined, explorerUri);
-  const items = ops.map((op) => ({ op, parsed: op.content ? parseStrictDefinitionContent(op.content, op.objectText) : undefined }));
-  return groupByKey(items, (it) => (isBlake2bId(it.op.objectText) && !(it.op.content && !it.parsed) ? it.op.objectText : undefined))
+/** Every network definition, one per network id (the id of the canonical bytes of its formal). */
+export async function loadNetworkDefinitions(explorerUri = DEFAULT_EXPLORER_API) {
+  const ops = await loadOpinions(TYPE.NETWORK_DEFINITION, undefined, explorerUri);
+  const items = ops.map((op) => ({ op, parsed: op.content ? parseNetworkDefinitionContent(op.content, op.objectHex) : undefined }));
+  return groupByKey(items, (it) => (it.op.content && !it.parsed ? undefined : objectIdOf(it.op)))
     .filter((g) => g.best)
-    .map(definitionEntity);
+    .map(networkEntity);
 }
 
-/** One strict definition by its id (a search by R5, not a box id). */
-export async function loadStrictDefinition(definitionId, explorerUri = DEFAULT_EXPLORER_API) {
-  if (!isBlake2bId(definitionId)) return null;
-  const ops = await loadOpinions(TYPE.STRICT_DEFINITION, definitionId, explorerUri);
-  const items = ops.map((op) => ({ op, parsed: op.content ? parseStrictDefinitionContent(op.content, definitionId) : undefined }));
-  const g = groupByKey(items, (it) => (it.op.content && !it.parsed ? undefined : definitionId)).find((x) => x.best);
-  return g ? definitionEntity(g) : null;
+/** One network definition by its id (a search by R5, not a box id). */
+export async function loadNetworkDefinition(networkId, explorerUri = DEFAULT_EXPLORER_API) {
+  if (!isBlake2bId(networkId)) return null;
+  const ops = await loadOpinions(TYPE.NETWORK_DEFINITION, objectOfId(networkId), explorerUri);
+  const items = ops.map((op) => ({ op, parsed: op.content ? parseNetworkDefinitionContent(op.content, op.objectHex) : undefined }));
+  const g = groupByKey(items, (it) => (it.op.content && !it.parsed ? undefined : networkId)).find((x) => x.best);
+  return g ? networkEntity(g) : null;
 }
 
 /**
- * The trust frameworks of a network definition (R5 = the definition id). With the
+ * The trust frameworks of a network definition (R5 = the 32 bytes of its id). With the
  * definition, a framework whose action names are not the actions of the formal is dropped.
  */
-export async function loadTrustFrameworks(definitionId, explorerUri = DEFAULT_EXPLORER_API, { definition } = {}) {
-  if (!isBlake2bId(definitionId)) return [];
-  const network = definition?.content?.kind === 'network' ? parseNetworkFormal(definition.content.formal) : undefined;
-  const ops = await loadOpinions(TYPE.TRUST_FRAMEWORK, definitionId, explorerUri);
+export async function loadTrustFrameworks(networkId, explorerUri = DEFAULT_EXPLORER_API, { definition } = {}) {
+  if (!isBlake2bId(networkId)) return [];
+  const network = definition?.formal ? parseNetworkFormal(definition.formal) : undefined;
+  const ops = await loadOpinions(TYPE.TRUST_FRAMEWORK, objectOfId(networkId), explorerUri);
   return ops
     .map((op) => {
       const c = op.content ? parseTrustFrameworkContent(op.content, network) : undefined;
@@ -1063,8 +1190,8 @@ export async function loadTrustFrameworks(definitionId, explorerUri = DEFAULT_EX
         boxId: op.boxId,
         id: contentIdOf(op),
         profileId: op.tokenId,
-        definitionId,
-        actions: c.actions.map((a) => ({ name: a.name, trust: numValue(a.trust), access: numValue(a.access) })),
+        networkId,
+        actions: c.actions,
         positive: op.positive,
         amount: op.amount,
         mode: op.mode
@@ -1075,7 +1202,7 @@ export async function loadTrustFrameworks(definitionId, explorerUri = DEFAULT_EX
 
 // ── Service info (metadata + data) ──────────────────────────────────────────
 //
-// Both are opinions about a service id (R5 = the ASCII bytes of `<type>:<digest>`).
+// Both are opinions about a service id (R5 = Hash.type then Hash.value).
 
 /**
  * Service data: R9 is the bytes of a serialized celaut.Service fragment (protobuf), or
@@ -1084,7 +1211,7 @@ export async function loadTrustFrameworks(definitionId, explorerUri = DEFAULT_EX
  */
 export async function loadServiceData(serviceId, explorerUri = DEFAULT_EXPLORER_API) {
   if (!isServiceId(serviceId)) return [];
-  const ops = await loadOpinions(TYPE.SERVICE_DATA, serviceId, explorerUri);
+  const ops = await loadOpinions(TYPE.SERVICE_DATA, idToBytes(serviceId), explorerUri);
   return ops.map((op) => ({
     boxId: op.boxId,
     profileId: op.tokenId,
@@ -1100,7 +1227,7 @@ export async function loadServiceData(serviceId, explorerUri = DEFAULT_EXPLORER_
 /** Service metadata: {description, name, tags} for a person. */
 export async function loadServiceMetadata(serviceId, explorerUri = DEFAULT_EXPLORER_API) {
   if (!isServiceId(serviceId)) return [];
-  const ops = await loadOpinions(TYPE.SERVICE_METADATA, serviceId, explorerUri);
+  const ops = await loadOpinions(TYPE.SERVICE_METADATA, idToBytes(serviceId), explorerUri);
   return ops
     .map((op) => {
       const c = op.content ? parseServiceMetadataContent(op.content) : undefined;
@@ -1126,32 +1253,41 @@ export async function loadServiceMetadata(serviceId, explorerUri = DEFAULT_EXPLO
 //
 // Each builder maps an entity input to the parts of one opinion box:
 //   { type, r4, object: Uint8Array, content: Uint8Array, r9: Uint8Array,
-//     mode: 'inline' | 'id', positive, locked, id? }
-// The content is serialized exactly (canonicalJson for the JSON types). If the box
-// would hold more than 4096 bytes, mode is 'id' and r9 is the digest of the content;
-// the publisher must then make the content bytes available by that digest (for
-// example in a source-application FILE_SOURCE box). The web app (`ergoProvider.ts`)
-// and the MCP publish tools (`mcp/publish.mjs`) both use them.
+//     contentMode: 'inline' | 'id' | 'auto', mode: 'inline' | 'id', positive, locked, id? }
+// The content is serialized exactly as its formal says (canonicalJson for the JSON types).
+// `contentMode` is what the writer asks of the library (reputation-system create_opinion);
+// `mode` is the mode that results: with `auto`, a content of more than 2048 bytes goes in
+// mode id, and R9 is its digest. In mode id the publisher must make the content bytes available
+// by that digest (the web app offers a file-source, see src/lib/contentStore.ts). The web app
+// (`ergoProvider.ts`) and the MCP publish tools (`mcp/publish.mjs`) both use these builders.
+//
+// A benchmark and a result are always in mode id: other opinions name them by their id (the
+// digest of the content), and in mode id this id is R9, so a search finds them directly.
 
-/** About the bytes of a box without R5 and R9: ErgoTree, value, one token, R4, R6, R7, R8. */
-const BOX_OVERHEAD = REPUTATION_ERGO_TREE.length / 2 + 160;
-
-/** 'inline' if the box fits in 4096 bytes, else 'id'. */
-export function selectMode(object, content) {
-  const size = BOX_OVERHEAD + object.length + content.length + 6;
-  return size <= MAX_BOX_BYTES && content.length <= MAX_R9_BYTES ? 'inline' : 'id';
+/**
+ * The mode that results from a mode that the writer asks for: `id`, or `inline`, or `auto`
+ * (mode id if the content is more than MAX_INLINE_CONTENT_BYTES bytes).
+ */
+export function selectMode(content, contentMode = 'auto') {
+  if (contentMode === 'id') return 'id';
+  if (contentMode === 'inline') return 'inline';
+  return content.length > MAX_INLINE_CONTENT_BYTES ? 'id' : 'inline';
 }
 
-function plan(type, object, content, { positive = true, locked = true, mode } = {}) {
-  const m = mode ?? selectMode(object, content);
-  if (m !== 'inline' && m !== 'id') throw new Error(`mode must be inline or id (got ${m})`);
+function plan(type, object, content, { positive = true, locked = true, mode = 'auto' } = {}) {
+  if (!['inline', 'id', 'auto'].includes(mode)) throw new Error(`mode must be inline, id or auto (got ${mode})`);
+  if (mode === 'inline' && content.length > MAX_INLINE_CONTENT_BYTES * 1.5) {
+    throw new Error(`The content has ${content.length} bytes: it does not fit in a box in mode inline. Use mode id.`);
+  }
+  const resolved = selectMode(content, mode);
   return {
     type,
     r4: r4Of(type),
     object,
     content,
-    r9: m === 'id' ? blake2b256(content) : content,
-    mode: m,
+    r9: resolved === 'id' ? blake2b256(content) : content,
+    contentMode: mode,
+    mode: resolved,
     positive: Boolean(positive),
     locked: Boolean(locked),
     contentDigest: blake2bHex(content)
@@ -1161,125 +1297,148 @@ function plan(type, object, content, { positive = true, locked = true, mode } = 
 const need = (cond, msg) => {
   if (!cond) throw new Error(msg);
 };
+/** A benchmark and a result are always in mode id: a writer cannot ask for mode inline. */
+const alwaysId = (opts, what) => {
+  need(!opts?.mode || opts.mode === 'id' || opts.mode === 'auto', `${what} is always in mode id (got mode ${opts?.mode}).`);
+  return { ...opts, mode: 'id' };
+};
+/** `source`: null, or an id (Hash.type then Hash.value, with any hash) as base 16 in a content. */
 const sourceOf = (v) => {
   if (v === undefined || v === null || v === '') return null;
   need(isId(v), `source must be an id <type>:<digest> (got ${v})`);
-  return v;
+  return idToHex(v);
 };
 const needServiceId = (v) =>
   need(isServiceId(v), `serviceId must be a service id <type>:<digest>, with the hash type (got ${v})`);
+const needUnit = (item, what) =>
+  need(typeof item.unit === 'string' && item.unit.length > 0, `${what} "${item.name}" needs a unit (a text, for example "microsecond").`);
 
-/** objective: R5 = the id of the formal; the formal must not be empty. */
+/** objective: R5 = the digest of the formal; the formal must not be empty. */
 export function buildObjectiveOpinion(input, opts) {
   need(typeof input.formal === 'string' && input.formal.length > 0, 'An objective needs a formal that is not empty: its id is the id of the formal.');
-  const ext = [...new Set(input.extends ?? [])];
-  ext.forEach((e) => need(isBlake2bId(e), `extends: each item must be an objective id (got ${e})`));
-  ext.sort(compareBytes);
+  const extendsHex = sortedUnique((input.extends ?? []).map((e) => {
+    need(isBlake2bId(e), `extends: each item must be an objective id (got ${e})`);
+    return bytesToHex(objectOfId(e));
+  }));
   const id = objectiveIdOf(input.formal);
   const content = canonicalJson({
     domain: input.domain ?? '',
-    extends: ext,
+    extends: extendsHex,
     formal: input.formal,
     name: String(input.name ?? ''),
     prose: String(input.prose ?? ''),
     source: sourceOf(input.source),
-    tags: (input.tags ?? []).map(String)
+    tags: sortedUnique((input.tags ?? []).map(String))
   });
-  return { ...plan(TYPE.OBJECTIVE, utf8Bytes(id), content, opts), id };
+  return { ...plan(TYPE.OBJECTIVE, objectOfId(id), content, opts), id };
 }
 
-/** objective-benchmark: R5 = the objective id; the benchmark id is the id of the content. */
+/** objective-benchmark: R5 = the digest of the objective; the benchmark id is the id of the content. */
 export function buildBenchmarkOpinion(input, opts) {
   need(isBlake2bId(input.objectiveId), `objectiveId must be an objective id (got ${input.objectiveId})`);
-  const content = canonicalJson({
-    case_descriptors: (input.caseDescriptors ?? []).map((d) => ({ description: String(d.description ?? ''), name: String(d.name ?? '') })),
-    description: String(input.description ?? ''),
-    name: String(input.name ?? ''),
-    objective: input.objectiveId,
-    performance_metrics: (input.performanceMetrics ?? []).map((m) => ({
+  const cases = (input.caseDescriptors ?? []).map((d) => {
+    needUnit(d, 'The case');
+    return { description: String(d.description ?? ''), name: String(d.name ?? ''), unit: d.unit };
+  });
+  const metrics = (input.performanceMetrics ?? []).map((m) => {
+    needUnit(m, 'The metric');
+    return {
       description: String(m.description ?? ''),
       higher_is_better: Boolean(m.higherIsBetter ?? m.higher_is_better ?? true),
-      name: String(m.name ?? '')
-    })),
+      name: String(m.name ?? ''),
+      unit: m.unit
+    };
+  });
+  const object = objectOfId(input.objectiveId);
+  const content = canonicalJson({
+    case_descriptors: cases,
+    description: String(input.description ?? ''),
+    name: String(input.name ?? ''),
+    objective: bytesToHex(object),
+    performance_metrics: metrics,
     source: sourceOf(input.source)
   });
-  return { ...plan(TYPE.BENCHMARK, utf8Bytes(input.objectiveId), content, opts), id: idOfBytes(content) };
+  return { ...plan(TYPE.BENCHMARK, object, content, alwaysId(opts, 'A benchmark')), id: opinionIdOf(content) };
 }
 
-/** benchmark-result: R5 = the benchmark id; the result id is the id of the content. */
+/** benchmark-result: R5 = the digest of the benchmark id; the result id is the id of the content. */
 export function buildResultOpinion(input, opts) {
   need(isBlake2bId(input.benchmarkId), `benchmarkId must be a benchmark id (got ${input.benchmarkId})`);
   needServiceId(input.serviceId);
   const ts = input.timestamp ?? Math.floor(Date.now() / 1000);
   need(Number.isSafeInteger(ts) && ts >= 0, 'timestamp must be an integer of unix seconds');
-  const nums = (arr, what) =>
+  const ints = (arr, what) =>
     (arr ?? []).map((n) => {
-      need(typeof n === 'number' && Number.isFinite(n), `${what}: each value must be a finite number`);
+      need(Number.isSafeInteger(n), `${what}: each value must be an integer from -(2^53-1) to 2^53-1, in the unit of the benchmark (got ${n})`);
       return n;
     });
+  const object = objectOfId(input.benchmarkId);
   const content = canonicalJson({
+    benchmark: bytesToHex(object),
     data: (input.data ?? []).map((c) => ({
-      case_meta: nums(c.caseMeta ?? c.case_meta, 'caseMeta'),
-      metrics_values: nums(c.metricsValues ?? c.metrics_values, 'metricsValues')
+      case_meta: ints(c.caseMeta ?? c.case_meta, 'caseMeta'),
+      metrics_values: ints(c.metricsValues ?? c.metrics_values, 'metricsValues')
     })),
     notes: String(input.notes ?? ''),
-    service: input.serviceId,
+    service: idToHex(input.serviceId),
     source: sourceOf(input.source),
     timestamp: ts
   });
-  return { ...plan(TYPE.RESULT, utf8Bytes(input.benchmarkId), content, opts), id: idOfBytes(content) };
+  return { ...plan(TYPE.RESULT, object, content, alwaysId(opts, 'A result')), id: opinionIdOf(content) };
 }
 
 /**
  * Coverage: with `benchmarkId`, a benchmark-runner opinion (the service runs that
  * benchmark); else an objective-coverage opinion (the service solves the objective).
- * The content is the service id text.
+ * The content is Hash.type then Hash.value of the service: bytes, not JSON.
  */
 export function buildCoverageOpinion(input, opts) {
   needServiceId(input.serviceId);
   if (input.benchmarkId) {
     need(isBlake2bId(input.benchmarkId), `benchmarkId must be a benchmark id (got ${input.benchmarkId})`);
-    need(isBlake2bId(input.serviceId), 'A benchmark runner names the service by its blake2b-256 id (the formal fixes hash.type).');
-    return plan(TYPE.RUNNER, utf8Bytes(input.benchmarkId), utf8Bytes(input.serviceId), opts);
+    return plan(TYPE.RUNNER, objectOfId(input.benchmarkId), idToBytes(input.serviceId), opts);
   }
   need(isBlake2bId(input.objectiveId), `objectiveId must be an objective id (got ${input.objectiveId})`);
-  return plan(TYPE.COVERAGE, utf8Bytes(input.objectiveId), utf8Bytes(input.serviceId), opts);
+  return plan(TYPE.COVERAGE, objectOfId(input.objectiveId), idToBytes(input.serviceId), opts);
 }
 
-/** strict-definition: R5 = the id of the member formal (a string). */
-export function buildStrictDefinitionOpinion(input, opts) {
+/**
+ * network-definition: R5 = the digest of the canonical bytes of the formal
+ * {actions, peer_discovery, protocol}, which is a JSON object in the content.
+ */
+export function buildNetworkDefinitionOpinion(input, opts) {
   const c = input.content ?? input;
-  const formal = typeof c.formal === 'string' ? c.formal : undefined;
-  need(formal && formal.length > 0, 'A strict definition needs a formal string that is not empty.');
-  const content = canonicalJson({ formal, kind: c.kind, prose: String(c.prose ?? ''), tag: c.tag });
-  const id = definitionIdOf(formal);
-  need(parseStrictDefinitionContent(content, id), 'The strict definition is not valid: check kind, tag (<kind>:<slug>) and, for kind network, the formal.');
-  return { ...plan(TYPE.STRICT_DEFINITION, utf8Bytes(id), content, opts), id };
+  need(parseNetworkFormal(c.formal), 'The formal of a network is an object {actions, peer_discovery, protocol}: actions has one name or more, and each value is a text.');
+  const content = canonicalJson({ formal: c.formal, name: String(c.name ?? ''), prose: String(c.prose ?? '') });
+  need(parseNetworkDefinitionContent(content), 'The network definition is not valid.');
+  const object = blake2b256(canonicalJson(c.formal));
+  return { ...plan(TYPE.NETWORK_DEFINITION, object, content, opts), id: idOfObject(object) };
 }
 
-/** dependency-trust-framework: R5 = the id of the network definition. */
+/** dependency-trust-framework: R5 = the digest of the network id. */
 export function buildTrustFrameworkOpinion(input, opts) {
-  need(isBlake2bId(input.definitionId), `definitionId must be a strict definition id (got ${input.definitionId})`);
-  const actions = (input.actions ?? input.content?.actions ?? []).map((a) => ({
-    access: Number(a.access),
-    name: String(a.name),
-    trust: Number(a.trust)
-  }));
+  need(isBlake2bId(input.networkId), `networkId must be a network definition id (got ${input.networkId})`);
+  const actions = (input.actions ?? input.content?.actions ?? [])
+    .map((a) => ({ access: Number(a.access), name: String(a.name), trust: Number(a.trust) }))
+    .sort((a, b) => compareBytes(a.name, b.name));
   const content = canonicalJson({ actions });
   const network = input.networkFormal ? parseNetworkFormal(input.networkFormal) : undefined;
-  need(parseTrustFrameworkContent(content, network), 'The trust framework is not valid: one item per action of the network, access 1 or 2, trust 1, 2 or 3.');
-  return { ...plan(TYPE.TRUST_FRAMEWORK, utf8Bytes(input.definitionId), content, opts), id: idOfBytes(content) };
+  need(
+    parseTrustFrameworkContent(content, network),
+    'The trust framework is not valid: one item per action of the network, with no name two times, access 1 or 2, trust 1, 2 or 3.'
+  );
+  return { ...plan(TYPE.TRUST_FRAMEWORK, objectOfId(input.networkId), content, opts), id: opinionIdOf(content) };
 }
 
 /**
  * service-data: the content is the bytes of a serialized celaut.Service fragment
- * (protobuf). The caller gives them as hex (`contentHex`), for example from nodo.
+ * (protobuf). The caller gives them as bytes (`content`) or hex (`contentHex`), for example from nodo.
  */
 export function buildServiceDataOpinion(input, opts) {
   needServiceId(input.serviceId);
   const bytes = input.content instanceof Uint8Array ? input.content : hexToBytes(input.contentHex ?? '');
   need(bytes && bytes.length > 0, 'service-data needs contentHex: the bytes of a serialized celaut.Service fragment, in base 16.');
-  return plan(TYPE.SERVICE_DATA, utf8Bytes(input.serviceId), bytes, opts);
+  return plan(TYPE.SERVICE_DATA, idToBytes(input.serviceId), bytes, opts);
 }
 
 /** service-metadata: {description, name, tags}. */
@@ -1289,18 +1448,20 @@ export function buildServiceMetadataOpinion(input, opts) {
   const content = canonicalJson({
     description: String(c.description ?? ''),
     name: String(c.name ?? ''),
-    tags: (c.tags ?? []).map(String)
+    tags: sortedUnique((c.tags ?? []).map(String))
   });
-  return plan(TYPE.SERVICE_METADATA, utf8Bytes(input.serviceId), content, opts);
+  return plan(TYPE.SERVICE_METADATA, idToBytes(input.serviceId), content, opts);
 }
 
 /**
  * A generic opinion, for example a dispute (positive = false) with the same object and
- * content as another opinion. `object` and `content` are text (UTF-8) or hex with `hex: true`.
+ * content as another opinion. `object` and `content` are bytes, or text (UTF-8), or base 16
+ * with `hex: true`.
  */
 export function buildGenericOpinion({ type, object, content, hex: isHex = false, positive = false, locked = true, mode }) {
   need(OPINION_TYPES[type], `Unknown opinion type: ${type}`);
   const toBytes = (v, what) => {
+    if (v instanceof Uint8Array) return v;
     const b = isHex ? hexToBytes(String(v ?? '')) : utf8Bytes(v ?? '');
     need(b, `${what} is not base 16`);
     return b;

@@ -7,12 +7,9 @@
  * R6 = (locked, id), R9 = the content or its digest. It repeats nothing from `src/`:
  *   - WHAT goes on chain (R4, R5, R9, mode) comes from the `build*Opinion` functions
  *     of `src/lib/registry/core.mjs`, the same ones the web app (`ergoProvider.ts`) uses.
- *   - HOW the transaction is built comes from `src/lib/registry/proofTx.mjs` (Fleet
- *     SDK; the `reputation-system` library still writes the old layout). Only the
- *     signers come from `reputation-system/node` (`SeedSigner`, `UnsignedSigner`).
- *
- * Writes are off until CELAUT_REPUTATION_WRITES=1 (see proofTx.mjs): the new script is
- * not accepted by the reputation-systems authors yet. Use it only on testnet or a mock chain.
+ *   - HOW the transaction is built comes from `reputation-system/node`
+ *     (`create_opinion_with_signer`, through `src/lib/registry/opinionTx.mjs`), and so do
+ *     the signers (`SeedSigner`, `UnsignedSigner`).
  *
  * Two signing modes, picked by the environment:
  *
@@ -37,13 +34,13 @@ import {
   buildCoverageOpinion,
   buildBenchmarkOpinion,
   buildResultOpinion,
-  buildStrictDefinitionOpinion,
+  buildNetworkDefinitionOpinion,
   buildTrustFrameworkOpinion,
   buildServiceDataOpinion,
   buildServiceMetadataOpinion,
   buildGenericOpinion
 } from '../src/lib/registry/core.mjs';
-import { parseReserveBox, publishOpinionWithSigner } from '../src/lib/registry/proofTx.mjs';
+import { parseReserveBox, publishOpinionWithSigner } from '../src/lib/registry/opinionTx.mjs';
 
 const DEFAULT_NODE_URI = 'http://localhost:9053';
 
@@ -93,14 +90,14 @@ function describeResult(result, plan) {
   const published = {
     type: plan.type,
     r4: plan.r4,
-    objectText: new TextDecoder().decode(plan.object),
+    objectHex: bytesToHex(plan.object),
     mode: plan.mode,
     positive: plan.positive,
     locked: plan.locked,
     contentDigest: plan.contentDigest,
     ...(plan.id ? { id: plan.id } : {}),
     // In mode id, R9 holds only the digest: the publisher must make these bytes
-    // available by that digest (for example in a source-application FILE_SOURCE box).
+    // available by that digest (for example with a source-application file-source).
     ...(plan.mode === 'id' ? { contentHex: bytesToHex(plan.content) } : {})
   };
   if (result.kind === 'submitted') {
@@ -122,7 +119,7 @@ function describeResult(result, plan) {
 export async function publishOpinion(plan, input) {
   const signer = makeSigner(input.address);
   const reserve = await fetchMainBox(input.mainBoxId);
-  const result = await publishOpinionWithSigner(signer, reserve, plan, input.tokenAmount ?? 1);
+  const result = await publishOpinionWithSigner(signer, DEFAULT_EXPLORER_API, reserve, plan, input.tokenAmount ?? 1);
   return describeResult(result, plan);
 }
 
@@ -137,7 +134,7 @@ export const createObjective = tool(buildObjectiveOpinion);
 export const createCoverage = tool(buildCoverageOpinion);
 export const createBenchmark = tool(buildBenchmarkOpinion);
 export const createResult = tool(buildResultOpinion);
-export const createStrictDefinition = tool(buildStrictDefinitionOpinion);
+export const createNetworkDefinition = tool(buildNetworkDefinitionOpinion);
 export const createTrustFramework = tool(buildTrustFrameworkOpinion);
 export const createServiceData = tool(buildServiceDataOpinion);
 export const createServiceMetadata = tool(buildServiceMetadataOpinion);

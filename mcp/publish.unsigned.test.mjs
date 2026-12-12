@@ -1,15 +1,15 @@
 /**
  * End-to-end test of the EXTERNAL signing path with the REAL Fleet adapter
- * (src/lib/registry/proofTx.mjs) and the REAL `UnsignedSigner` of reputation-system.
+ * (src/lib/registry/opinionTx.mjs, with create_opinion of reputation-system) and the REAL `UnsignedSigner` of reputation-system.
  * Only the network is mocked: `fetch` answers the explorer calls from in-memory
  * data. Nothing is signed or broadcast.
  */
-import { describe, it, expect, afterEach, beforeEach } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { ErgoAddress } from '@fleet-sdk/core';
 import { serializeBox, SPair, SBool, SColl, SByte } from '@fleet-sdk/serializer';
 import { blake2b256, hex } from '@fleet-sdk/crypto';
 import { createCoverage, createResult } from './publish.mjs';
-import { OPINION_TYPES, REPUTATION_ERGO_TREE, HASH_TYPE, objectiveIdOf } from '../src/lib/registry/core.mjs';
+import { OPINION_TYPES, REPUTATION_ERGO_TREE, HASH_TYPE, objectiveIdOf, objectOfId, idToBytes } from '../src/lib/registry/core.mjs';
 
 // Valid P2PK address of the public BIP-39 test mnemonic's first key (no real funds).
 const ADDRESS = ErgoAddress.fromPublicKey('0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798').encode();
@@ -17,7 +17,6 @@ const TOKEN = 'b'.repeat(64);
 const OBJ = objectiveIdOf('f=1');
 const SVC = `${HASH_TYPE}:${'1'.repeat(64)}`;
 const coll = (bytes) => SColl(SByte, bytes).toHex();
-const utf8 = (s) => new TextEncoder().encode(s);
 
 // Fleet checks that boxId is the real hash of the box, so compute it.
 const withId = (b) => {
@@ -66,7 +65,8 @@ const originalFetch = globalThis.fetch;
 let urls;
 beforeEach(() => {
   delete process.env.WALLET_SEED;
-  process.env.CELAUT_REPUTATION_WRITES = '1';
+  // The library writes its parameters to the console for each opinion.
+  vi.spyOn(console, 'log').mockImplementation(() => {});
   urls = [];
   globalThis.fetch = async (url, init) => {
     const u = String(url);
@@ -79,6 +79,7 @@ beforeEach(() => {
   };
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   process.env = { ...savedEnv };
   globalThis.fetch = originalFetch;
 });
@@ -106,22 +107,22 @@ describe('external signing with the real builder', () => {
     expect(opinion.assets).to.deep.equal([{ tokenId: TOKEN, amount: '1' }]);
     const r = opinion.additionalRegisters;
     expect(r.R4).to.equal(coll(hex.decode(OPINION_TYPES['objective-coverage'].r4Hex)));
-    expect(r.R5).to.equal(coll(utf8(OBJ)));
+    expect(r.R5).to.equal(coll(objectOfId(OBJ)));
     expect(r.R6).to.equal(SPair(SBool(true), SBool(false)).toHex());
     expect(r.R7).to.equal(coll(hex.decode(ErgoAddress.fromBase58(ADDRESS).ergoTree)));
     expect(r.R8).to.equal(SBool(true).toHex());
-    expect(r.R9).to.equal(coll(utf8(SVC)));
+    expect(r.R9).to.equal(coll(idToBytes(SVC)));
     // read-only network use: no POST (nothing sent to a node)
     expect(urls.every((x) => x.method === 'GET')).to.equal(true);
   });
 
-  it('a large result goes in mode id: R6 = (true, true), R9 = the digest, and the content is returned', async () => {
+  it('a result is in mode id: R6 = (true, true), R9 = the digest, and the content is returned', async () => {
     const out = await createResult({
       mainBoxId: MAIN,
       address: ADDRESS,
       benchmarkId: `${HASH_TYPE}:${'c'.repeat(64)}`,
       serviceId: SVC,
-      data: Array.from({ length: 400 }, () => ({ caseMeta: [1, 2], metricsValues: [3] })),
+      data: [{ caseMeta: [1, 2], metricsValues: [3] }],
       timestamp: 1
     });
     const r = out.unsignedTransaction.outputs[1].additionalRegisters;
@@ -129,12 +130,5 @@ describe('external signing with the real builder', () => {
     const content = hex.decode(out.published.contentHex);
     expect(r.R9).to.equal(coll(blake2b256(content)));
     expect(out.published.mode).to.equal('id');
-  });
-
-  it('writes are off without CELAUT_REPUTATION_WRITES', async () => {
-    delete process.env.CELAUT_REPUTATION_WRITES;
-    await expect(createCoverage({ mainBoxId: MAIN, address: ADDRESS, objectiveId: OBJ, serviceId: SVC })).rejects.toThrow(
-      /off/
-    );
   });
 });
