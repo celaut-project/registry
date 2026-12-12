@@ -56,12 +56,7 @@ describe('opinion types', () => {
     expect(REPUTATION_ERGO_TREE).toMatch(/^19/);
   });
 
-  it.skipIf(!existsSync(NODO_DESCRIPTORS))('the copied files have the bytes of the nodo files', () => {
-    for (const f of files) {
-      const nodo = join(NODO_DESCRIPTORS, 'opinion_types', f);
-      expect(existsSync(nodo), `${f} is not in nodo`).toBe(true);
-      expect(readFileSync(join(OPINION_TYPES_DIR, f)).equals(readFileSync(nodo)), `${f} differs from nodo`).toBe(true);
-    }
+  it.skipIf(!existsSync(NODO_DESCRIPTORS))('the protocol file has the bytes of the nodo file', () => {
     const nodoProtocol = join(NODO_DESCRIPTORS, 'contracts', 'reputation', 'ergo-reputation-proof.descriptor');
     expect(readFileSync(PROTOCOL_FILE).equals(readFileSync(nodoProtocol))).toBe(true);
   });

@@ -101,7 +101,7 @@ the opinion types (R4), the Explorer box search, the box parser and the content
 parsers live once in the shared, framework-agnostic core:
 
 ```
-descriptors/opinion_types/*.descriptor   ← copies of nodo contract/descriptors/opinion_types/
+descriptors/opinion_types/*.descriptor   ← the opinion types of the registry (kept here)
   └─ scripts/opinion-types.mjs → src/lib/registry/opinionTypes.generated.mjs (name → id, R4)
 src/lib/registry/core.mjs   ← single source of truth (plain ESM, no Svelte/Vite)
 ├─ imported by  src/lib/api.ts      (the web app)

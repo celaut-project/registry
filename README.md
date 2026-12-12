@@ -62,8 +62,8 @@ Celaut has **no** central service registry (by decentralized design).
 ## The Types / Entities (official schema)
 
 Each type is an **opinion type descriptor**, not a Type NFT. The descriptor files are
-in [`descriptors/opinion_types/`](./descriptors/opinion_types/) (copies of
-`nodo/contract/descriptors/opinion_types/`, where they are kept and checked). The boxes
+in [`descriptors/opinion_types/`](./descriptors/opinion_types/). They are kept in this
+repository, because a node does not need to know them. The boxes
 are boxes of the reputation proof contract
 [`ergo-reputation-proof`](./descriptors/contracts/reputation/ergo-reputation-proof.descriptor):
 

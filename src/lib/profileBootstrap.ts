@@ -22,31 +22,31 @@ import {
   update_opinion,
   type ReputationProof,
   type RPBox,
-  type TypeNFT,
+  type OpinionType,
 } from 'reputation-system';
 import { buildReserveTransaction, nautilusSigner } from './registry/proofTx.mjs';
 
 /**
  * The R4 of a reserve box that the registry creates. The new contract needs an R4 on
  * every box, also on the reserve box (R5 = the proof token id). There is no Type NFT
- * any more, and which R4 a proof made from the registry uses is an open question (nodo
- * writes the R4 of its celaut-node type). Until it is decided, the registry does not
- * create proofs: null.
+ * any more. reputation-system (cffb976 and later) gives the type reputation-profile for
+ * the reserve box (REPUTATION_PROFILE_TYPE_ID). Until the registry uses it, the registry
+ * does not create proofs: null.
  */
 export const RESERVE_R4_HEX: string | null = null;
 
 /**
  * Returns the user's existing profiles, if any. Pass the current explorer URI.
  *
- * UPSTREAM: `fetchAllUserProfiles` of reputation-system reads the OLD contract. A
- * profile of the old contract cannot pay an opinion of the new one (its tokens and
- * ERG stay in the old ErgoTree). This needs the proof reader of the updated library.
+ * reputation-system (cffb976 and later) reads the new contract: a profile of the old
+ * contract is not read. The map of known opinion types is empty here, so the proofs
+ * come without the names of their types.
  */
 export async function getUserProfiles(
   explorerUri: string,
   types?: string[],
 ): Promise<ReputationProof[]> {
-  return fetchAllUserProfiles(explorerUri, null, types, new Map<string, TypeNFT>());
+  return fetchAllUserProfiles(explorerUri, null, types, new Map<string, OpinionType>());
 }
 
 /** Mint a new proof in the new contract: one reserve box, R5 = the new token id. */
@@ -98,9 +98,8 @@ export async function ensureUserProfile(
  * Sacrifice additional ERG against an existing profile box, increasing the
  * profile's reputation (= total burned against that profile_id).
  *
- * UPSTREAM: `sacrifice_assets` writes the OLD contract. The new contract has the same
- * public top-up path (same tokens and registers, more ERG); the updated library must
- * write it on the new ErgoTree.
+ * reputation-system (cffb976 and later) writes the new contract, which has the same
+ * public top-up path (same tokens and registers, more ERG).
  */
 export async function boostProfileReputation(
   explorerUri: string,
@@ -134,8 +133,8 @@ export async function createAdditionalProfile(
 /**
  * Rewrite the profile's self-defining R9 content (the "Profile Data" fields).
  *
- * UPSTREAM: `update_opinion` writes the OLD contract, and the profile data in R9 needs
- * an opinion type descriptor of reputation-system (nodo contract/TODO.md section 4).
+ * reputation-system (cffb976 and later) writes the new contract. The R4 of the profile
+ * box is the type reputation-profile of the library (REPUTATION_PROFILE_TYPE_ID).
  * The profile box is the self-pointing box; `update_opinion` recreates it with
  * the new content blob. `content` is the full, already-merged object/string.
  *
@@ -160,4 +159,4 @@ export function getProfileReputation(proof: ReputationProof): number {
   return total_burned(proof);
 }
 
-export type { ReputationProof, RPBox, TypeNFT };
+export type { ReputationProof, RPBox, OpinionType };

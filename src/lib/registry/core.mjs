@@ -17,8 +17,8 @@
  *   R8       polarity (true = positive)
  *   R9       the content (id = false) or the blake2b-256 digest of the content (id = true)
  *
- * The opinion types are the descriptor files in descriptors/opinion_types/ (copies
- * of nodo contract/descriptors/opinion_types/). Their R4 and the ErgoTree come from
+ * The opinion types are the descriptor files in descriptors/opinion_types/ (kept in
+ * this repository; a node does not need them). Their R4 and the ErgoTree come from
  * `opinionTypes.generated.mjs` (scripts/opinion-types.mjs). No R4 is typed by hand.
  *
  * It is plain ESM with no Svelte/Vite/`reputation-system` dependency, so it loads

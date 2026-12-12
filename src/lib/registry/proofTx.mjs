@@ -3,10 +3,10 @@
 /**
  * Adapter: build the transactions of the NEW reputation proof contract with Fleet SDK.
  *
- * The `reputation-system` library (node_modules, third party) still writes the OLD
- * layout: the old ErgoTree, R4 = a Type NFT id with a data input, R6 = one Boolean,
- * R5 = hexOrUtf8ToBytes(pointer), R9 = UTF-8 JSON. A box of the new contract cannot
- * be written with it. This module writes the layout of nodo
+ * This module was written when the lock of `reputation-system` was older than the
+ * library's move to the new contract. reputation-system cffb976 and later writes the
+ * new layout too (create_opinion with type_id, R6 as a pair). It still encodes R5 with
+ * hexOrUtf8ToBytes (reputation-systems/reputation-system#19). This module writes the layout of nodo
  * contract/descriptors/contracts/reputation/ergo-reputation-proof.descriptor and
  * uses no data input. It uses only the Signer interface of the library
  * (getChangeAddress, getUtxos, getCurrentHeight, finalize), which does not depend on
