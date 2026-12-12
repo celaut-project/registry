@@ -25,9 +25,6 @@ import {
   ListToolsRequestSchema
 } from '@modelcontextprotocol/sdk/types.js';
 
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import {
   OPINION_TYPES,
   REPUTATION_TREE_HASH,
@@ -44,19 +41,7 @@ import {
   loadNetworkDefinition,
   loadTrustFrameworks
 } from '../src/lib/registry/core.mjs';
-
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-
-/** The registry opinion types: name, id, R4 and the text of each descriptor file. */
-export function describeOpinionTypes() {
-  return Object.entries(OPINION_TYPES).map(([name, t]) => ({
-    name,
-    id: t.id,
-    r4: t.r4Hex,
-    file: t.file,
-    descriptor: readFileSync(join(ROOT, t.file), 'utf8')
-  }));
-}
+import { describeOpinionTypes, listTypes, computeTypeId } from './types.mjs';
 
 // ── MCP tool registry ──────────────────────────────────────────────────────
 
@@ -86,6 +71,23 @@ const PUBLISH_COMMON = {
 const SERVICE_ID = ID('The service id, with its hash type');
 
 const TOOLS = [
+  {
+    name: 'list_types',
+    description: 'The opinion types of the registry in short form: name, descriptor id, R4, tags and prose. Use describe_opinion_types to get the formals.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false }
+  },
+  {
+    name: 'compute_type_id',
+    description: 'Compute the id of a type from its formal: <Hash.type>:<blake2b-256 of the formal>. R4 of an opinion of the type is the digest alone. Give descriptor (the text of a descriptor file) or formal (the formal alone). known is the name of the registry type that has this id, or null.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        descriptor: { type: 'string', description: 'The text of a descriptor file (tags line, prose, then the line === formal and the formal).' },
+        formal: { type: 'string', description: 'The formal alone, as UTF-8 text.' }
+      },
+      additionalProperties: false
+    }
+  },
   {
     name: 'describe_opinion_types',
     description: 'The opinion types of the registry: name, descriptor id, R4 (the blake2b-256 digest of the formal) and the text of each descriptor, so an agent can read each formal. Also gives the template hash of the reputation contract.',
@@ -373,6 +375,8 @@ const TOOLS = [
 const publish = async () => import('./publish.mjs');
 
 const HANDLERS = {
+  list_types: async () => listTypes(),
+  compute_type_id: async (args) => computeTypeId(args),
   describe_opinion_types: async () => ({
     reputationProtocolId: REPUTATION_PROTOCOL_ID,
     ergoTreeTemplateHash: REPUTATION_TREE_HASH,
