@@ -37,6 +37,14 @@ export const PROTOCOL_FILE = join(DESCRIPTORS, 'contracts', 'reputation', 'ergo-
 export const OUTPUT = join(ROOT, 'src', 'lib', 'registry', 'opinionTypes.generated.mjs');
 export const NODO_DESCRIPTORS = resolve(ROOT, '..', 'nodo', 'contract', 'descriptors');
 
+/**
+ * The id of the class descriptor opinion-type (nodo contract/descriptors/classes/
+ * opinion-type.descriptor). The line class of each opinion type is this id. The test
+ * opinionTypes.test.mjs compares it with the nodo file when a nodo checkout exists.
+ */
+export const OPINION_TYPE_CLASS_ID =
+  '0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:2fa35594ec265ba309faa3a60dd83442646a2fc9c0300650eef442fd0d6365e2';
+
 /** The template hash of an ErgoTree: sha256 of the tree without its constants (hex). */
 export function ergoTreeTemplateHash(treeHex) {
   return hex.encode(sha256(new ErgoTree(treeHex).template));
@@ -51,8 +59,8 @@ export function collect() {
     if (!name || `${name}.descriptor` !== file) {
       throw new Error(`${file}: the line name of the formal must be the name of the file`);
     }
-    if (formalValue(formal, 'class') !== 'opinion-type') {
-      throw new Error(`${file}: the class of the formal must be opinion-type`);
+    if (formalValue(formal, 'class') !== OPINION_TYPE_CLASS_ID) {
+      throw new Error(`${file}: the line class of the formal must be ${OPINION_TYPE_CLASS_ID}`);
     }
     const r4Hex = formalDigestHex(formal);
     types[name] = { id: `${HASH_TYPE}:${r4Hex}`, r4Hex, file: `descriptors/opinion_types/${file}` };

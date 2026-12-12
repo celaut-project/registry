@@ -4,8 +4,9 @@
  * This follows nodo tests/test_src_holds_no_descriptor_bytes.py: no R4 is typed by hand.
  */
 import { describe, it, expect } from 'vitest';
-import { readFileSync, readdirSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
+import { join, dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { blake2b256, hex } from '@fleet-sdk/crypto';
 import {
   collect,
@@ -13,9 +14,10 @@ import {
   OUTPUT,
   OPINION_TYPES_DIR,
   PROTOCOL_FILE,
-  NODO_DESCRIPTORS
+  NODO_DESCRIPTORS,
+  OPINION_TYPE_CLASS_ID
 } from '../../../scripts/opinion-types.mjs';
-import { parseDescriptorFile, formalValue } from './descriptorFile.mjs';
+import { parseDescriptorFile, formalValue, formalId } from './descriptorFile.mjs';
 import {
   HASH_TYPE,
   OPINION_TYPES,
@@ -42,7 +44,7 @@ describe('opinion types', () => {
       const digest = hex.encode(blake2b256(formal));
       expect(OPINION_TYPES[name].r4Hex).toBe(digest);
       expect(OPINION_TYPES[name].id).toBe(`${HASH_TYPE}:${digest}`);
-      expect(formalValue(formal, 'class')).toBe('opinion-type');
+      expect(formalValue(formal, 'class')).toBe(OPINION_TYPE_CLASS_ID);
     }
   });
 
@@ -59,5 +61,82 @@ describe('opinion types', () => {
   it.skipIf(!existsSync(NODO_DESCRIPTORS))('the protocol file has the bytes of the nodo file', () => {
     const nodoProtocol = join(NODO_DESCRIPTORS, 'contracts', 'reputation', 'ergo-reputation-proof.descriptor');
     expect(readFileSync(PROTOCOL_FILE).equals(readFileSync(nodoProtocol))).toBe(true);
+  });
+
+  it.skipIf(!existsSync(NODO_DESCRIPTORS))('the class id is the id of the nodo class descriptor opinion-type', () => {
+    const { formal } = parseDescriptorFile(readFileSync(join(NODO_DESCRIPTORS, 'classes', 'opinion-type.descriptor')));
+    expect(formalId(formal)).toBe(OPINION_TYPE_CLASS_ID);
+  });
+});
+
+// ── Every cited id names a descriptor ───────────────────────────────────────────
+
+const ID_RE = /[0-9a-f]{64}:[0-9a-f]{64}/g;
+const REPUTATION_SYSTEM_DESCRIPTORS = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  '..',
+  '..',
+  '..',
+  'node_modules',
+  'reputation-system',
+  'dist',
+  'descriptors'
+);
+
+/** The ids of every .descriptor file under a directory (recursive). */
+function idsOfTree(dir) {
+  const ids = new Set();
+  const walk = (d) => {
+    for (const name of readdirSync(d)) {
+      const p = join(d, name);
+      if (statSync(p).isDirectory()) walk(p);
+      else if (name.endsWith('.descriptor')) ids.add(formalId(parseDescriptorFile(readFileSync(p)).formal));
+    }
+  };
+  walk(dir);
+  return ids;
+}
+
+/**
+ * The ids of the descriptors of nodo, from the generated table of INDEX.md. The formal
+ * of a document is its whole file, and some are many megabytes, so the test does not
+ * hash them. nodo tests keep the table current.
+ */
+function idsOfNodo() {
+  const index = readFileSync(join(NODO_DESCRIPTORS, 'INDEX.md'), 'utf8');
+  const table = index.slice(index.indexOf('<!-- BEGIN GENERATED'), index.indexOf('<!-- END GENERATED'));
+  return new Set([...table.matchAll(/\|\s*`(0e[0-9a-f]{62}:[0-9a-f]{64})`\s*\|?\s*$/gm)].map((m) => m[1]));
+}
+
+const citedBy = (file) => [...new Set(readFileSync(file, 'utf8').match(ID_RE) ?? [])];
+
+describe('cited ids', () => {
+  const own = new Set(Object.values(OPINION_TYPES).map((t) => t.id));
+
+  it('each id that a type cites is a type of this registry, a descriptor of reputation-system or a descriptor of nodo', () => {
+    expect(existsSync(REPUTATION_SYSTEM_DESCRIPTORS)).toBe(true);
+    const known = new Set([...own, ...idsOfTree(REPUTATION_SYSTEM_DESCRIPTORS)]);
+    // Without a nodo checkout, the ids of nodo cannot be resolved here.
+    const nodo = existsSync(NODO_DESCRIPTORS) ? idsOfNodo() : undefined;
+    const unresolved = [];
+    for (const f of files) {
+      for (const id of citedBy(join(OPINION_TYPES_DIR, f))) {
+        if (!known.has(id) && nodo && !nodo.has(id)) unresolved.push(`${f}: ${id}`);
+      }
+    }
+    expect(unresolved).toEqual([]);
+  });
+
+  it('every type cites only ids with the hash type blake2b-256', () => {
+    for (const f of files) {
+      for (const id of citedBy(join(OPINION_TYPES_DIR, f))) expect(id.startsWith(`${HASH_TYPE}:`)).toBe(true);
+    }
+  });
+
+  it('the protocol file cites only descriptors of nodo', () => {
+    if (!existsSync(NODO_DESCRIPTORS)) return;
+    const nodo = idsOfNodo();
+    expect(nodo.size).toBeGreaterThan(100);
+    for (const id of citedBy(PROTOCOL_FILE)) expect(nodo.has(id)).toBe(true);
   });
 });
