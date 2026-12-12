@@ -1,13 +1,15 @@
 import { describe, it, expect } from 'vitest';
 import {
-  ConceptKind,
   makeNetworkDefinition,
-  encodeStrictDefinitionR9,
-  decodeStrictDefinitionR9,
+  networkFormalOf,
+  networkSpecFromFormal,
+  networkSpecOf,
+  networkDefinitionId,
   isNetworkDefinition,
   assessNetwork,
   type NetworkFormalSpec
-} from './strictDefinition';
+} from './networkDefinition';
+import { buildNetworkDefinitionOpinion } from './registry/core.mjs';
 import { TrustLevel, AccessLevel, computeFrameworkScores } from './trustFramework';
 
 const SPEC: NetworkFormalSpec = {
@@ -21,31 +23,40 @@ const SPEC: NetworkFormalSpec = {
 };
 
 describe('makeNetworkDefinition', () => {
-  it('builds a well-formed network Strict Definition with a kind-prefixed tag', () => {
-    const def = makeNetworkDefinition('celaut-comm-domain', 'The celaut peer comm domain.', SPEC);
-    expect(def.kind).toBe(ConceptKind.Network);
-    expect(def.tag).toBe('network:celaut-comm-domain');
+  it('builds a well-formed network definition', () => {
+    const def = makeNetworkDefinition('celaut comm domain', 'The celaut peer comm domain.', SPEC);
+    expect(def.name).toBe('celaut comm domain');
     expect(isNetworkDefinition(def)).toBe(true);
+    expect(networkSpecOf(def)).toEqual(SPEC);
   });
 
-  it('rejects non-kebab slugs, blank prose, and empty action sets', () => {
-    expect(() => makeNetworkDefinition('Bad_Slug', 'x', SPEC)).toThrow(/kebab-case/);
+  it('rejects a blank name, blank prose, and empty action sets', () => {
+    expect(() => makeNetworkDefinition('  ', 'x', SPEC)).toThrow(/name/);
     expect(() => makeNetworkDefinition('ok', '   ', SPEC)).toThrow(/prose/);
     expect(() => makeNetworkDefinition('ok', 'x', { ...SPEC, actions: {} })).toThrow(/action/);
     expect(() => makeNetworkDefinition('ok', 'x', { ...SPEC, protocol: '' })).toThrow(/protocol/);
   });
 });
 
-describe('R9 encode/decode', () => {
-  it('round-trips through raw_content', () => {
-    const def = makeNetworkDefinition('celaut-comm-domain', 'The celaut peer comm domain.', SPEC);
-    const decoded = decodeStrictDefinitionR9(encodeStrictDefinitionR9(def));
-    expect(decoded).toEqual(def);
+describe('the formal of a network', () => {
+  it('round-trips through the formal object, with the actions in canonical order', () => {
+    const formal = networkFormalOf(SPEC);
+    expect(Object.keys(formal)).toEqual(['actions', 'peer_discovery', 'protocol']);
+    expect(Object.keys(formal.actions)).toEqual(Object.keys(SPEC.actions).sort());
+    expect(networkSpecFromFormal(formal)).toEqual(SPEC);
+    expect(networkSpecFromFormal({ actions: {}, peer_discovery: 'x', protocol: 'y' })).toBeNull();
+    expect(networkSpecFromFormal('{}')).toBeNull();
   });
 
-  it('refuses to encode a tag that does not match its kind', () => {
-    const bad = { kind: ConceptKind.Network, tag: 'objective:oops', prose: 'x', formal: '{}' };
-    expect(() => encodeStrictDefinitionR9(bad)).toThrow(/must start with/);
+  it('the id of a network is the id of the canonical bytes of its formal, and the builder agrees', () => {
+    const def = makeNetworkDefinition('n', 'x', SPEC);
+    const id = networkDefinitionId(def);
+    expect(id).toMatch(/^[0-9a-f]{64}:[0-9a-f]{64}$/);
+    const plan = buildNetworkDefinitionOpinion({ name: def.name, prose: def.prose, formal: networkFormalOf(def.formal) });
+    expect(plan.id).toBe(id);
+    // Two orders of the same actions are one network.
+    const reordered = makeNetworkDefinition('other', 'y', { ...SPEC, actions: Object.fromEntries(Object.entries(SPEC.actions).reverse()) });
+    expect(networkDefinitionId(reordered)).toBe(id);
   });
 });
 

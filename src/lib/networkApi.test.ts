@@ -2,21 +2,20 @@
  * Tests for the full network-definition + trust-framework creation flow
  * exercised by NetworkPage.svelte and ServicePage.svelte.
  *
- * Pure-function coverage only — network calls (loadStrictDefinitions, etc.)
+ * Pure-function coverage only — network calls (loadNetworkDefinitions, etc.)
  * require a live Ergo Explorer and are integration-tested separately.
  */
 import { describe, it, expect } from 'vitest';
 import {
   makeNetworkDefinition,
-  encodeStrictDefinitionR9,
-  decodeStrictDefinitionR9,
+  networkFormalOf,
+  networkSpecFromFormal,
   isNetworkDefinition,
   assessNetwork,
-  ConceptKind,
-  decodeNetworkFormal,
   networkSpecOf,
   type NetworkFormalSpec
-} from './strictDefinition';
+} from './networkDefinition';
+import { buildNetworkDefinitionOpinion, parseNetworkDefinitionContent } from './registry/core.mjs';
 import {
   TrustLevel,
   AccessLevel,
@@ -47,22 +46,19 @@ const ACTION_NAMES = Object.keys(SPEC.actions).sort();
 
 // ── Full creation flow: make → encode → decode → isNetwork ───────────────────
 describe('network definition creation flow (NetworkPage path)', () => {
-  it('produces a well-formed strict definition that survives R9 round-trip', () => {
-    const def = makeNetworkDefinition('my-net', 'My network.', SPEC);
-    const encoded = encodeStrictDefinitionR9(def);
-    const decoded = decodeStrictDefinitionR9(encoded);
+  it('produces a well-formed network definition that survives the content round-trip', () => {
+    const def = makeNetworkDefinition('my net', 'My network.', SPEC);
+    const plan = buildNetworkDefinitionOpinion({ name: def.name, prose: def.prose, formal: networkFormalOf(def.formal) });
+    const decoded = parseNetworkDefinitionContent(plan.content)!;
 
-    expect(decoded.kind).toBe(ConceptKind.Network);
-    expect(decoded.tag).toBe('network:my-net');
-    expect(isNetworkDefinition(decoded)).toBe(true);
-    expect(decodeNetworkFormal(decoded.formal)).toEqual(SPEC);
+    expect(decoded.name).toBe('my net');
+    expect(isNetworkDefinition({ name: decoded.name, prose: decoded.prose, formal: networkSpecFromFormal(decoded.formal)! })).toBe(true);
+    expect(networkSpecFromFormal(decoded.formal)).toEqual(SPEC);
   });
 
-  it('isNetworkDefinition returns false for a non-network kind', () => {
+  it('isNetworkDefinition returns false for a formal that is not the network form', () => {
     const def = makeNetworkDefinition('my-net', 'My network.', SPEC);
-    // isNetworkDefinition is a kind-check only; override kind to a different value
-    const wrongKind = { ...def, kind: ConceptKind.Objective };
-    expect(isNetworkDefinition(wrongKind as any)).toBe(false);
+    expect(isNetworkDefinition({ ...def, formal: { ...def.formal, actions: {} } })).toBe(false);
   });
 
   it('isNetworkDefinition guards access to .formal.actions', () => {

@@ -52,6 +52,7 @@ describe('R9 raw_content round-trip', () => {
     ];
     const r9 = encodeFrameworkR9(actions);
     expect(typeof r9).toBe('string');
-    expect(decodeFrameworkR9(r9).actions).toEqual(actions);
+    // The formal of the framework gives the items sorted by the bytes of their names.
+    expect(decodeFrameworkR9(r9).actions).toEqual([actions[1], actions[0]]);
   });
 });

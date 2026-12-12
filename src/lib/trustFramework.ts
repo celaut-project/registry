@@ -1,12 +1,12 @@
 /**
- * Strict Definition + Dependency-and-Trust-Framework opinion types.
+ * Network definition + Dependency-and-Trust-Framework opinion types.
  *
  * Two brand-free opinion types so a user only has to think about the *objective* they
  * want; everything under it (services, benchmarks, and the networks services
  * connect through) is pinned down formally — no logos, no marketing.
  *
- * Both are opinions of the new reputation proof layout. Each type is a descriptor
- * (descriptors/opinion_types/strict-definition.descriptor and
+ * Both are opinions of the reputation proof layout. Each type is a descriptor
+ * (descriptors/opinion_types/network-definition.descriptor and
  * dependency-trust-framework.descriptor):
  *
  *   R4  the blake2b-256 digest of the formal of the opinion type (no Type NFT)
@@ -16,18 +16,18 @@
  *   R8  polarization : Bool
  *   R9  the content (canonical JSON), or its digest in mode id
  *
- *  1. Strict Definition (Tag-Prose-Formal)
- *     ─────────────────────────────────────
- *     An improvable formalization of ANY concept — an objective, a benchmark space,
- *     or a network — as `tag` + human `prose` + a `formal` string. Its id is the id
- *     of its formal, and R5 is that id.
+ *  1. Network definition
+ *     ───────────────────
+ *     An improvable formalization of a network as a `formal` object + a `name` + human
+ *     `prose`. Its id is the id of the canonical bytes of its formal, and R5 is the 32
+ *     bytes of its digest.
  *
  *  2. Dependency and Trust Framework
  *     ──────────────────────────────
- *     A Sigmaverse-Quality-Standard KyA assessment OF a network Strict Definition.
- *     R5 is the id of the definition (not a box id) and R9 is the per-action trust +
- *     access structure {actions: [{access, name, trust}]}. The set of names is the set
- *     of actions of the formal of the definition. See
+ *     A Sigmaverse-Quality-Standard KyA assessment OF a network definition.
+ *     R5 is the same object (not a box id) and R9 is the per-action trust +
+ *     access structure {actions: [{access, name, trust}]}, sorted by name. The set of
+ *     names is the set of actions of the formal of the network. See
  *     https://ergoforum.org/t/sigmaverse-update/5222
  *
  * The two summary scores (Weakest Link, Average Risk) are NOT stored on-chain.
@@ -114,9 +114,18 @@ export function computeFrameworkScores(actions: ActionAssessment[]): FrameworkSc
  * JSON {actions: [{access, name, trust}]}, members sorted, no white space.
  */
 export function encodeFrameworkR9(actions: ActionAssessment[]): string {
+  const byName = (a: ActionAssessment, b: ActionAssessment) => compareUtf8(a.name ?? '', b.name ?? '');
   return new TextDecoder().decode(
-    canonicalJson({ actions: actions.map((a) => ({ access: a.access, name: a.name, trust: a.trust })) })
+    canonicalJson({ actions: [...actions].sort(byName).map((a) => ({ access: a.access, name: a.name, trust: a.trust })) })
   );
+}
+
+/** Order of two texts by their UTF-8 bytes (the order that the formal of the framework gives). */
+function compareUtf8(a: string, b: string): number {
+  const x = new TextEncoder().encode(a);
+  const y = new TextEncoder().encode(b);
+  for (let j = 0; j < Math.min(x.length, y.length); j++) if (x[j] !== y[j]) return x[j] - y[j];
+  return x.length - y.length;
 }
 
 /** Parse a framework box's R9 `raw_content` back into its structure. */
