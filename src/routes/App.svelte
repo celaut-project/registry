@@ -35,6 +35,7 @@
   import BackButton from "$lib/components/celaut/BackButton.svelte";
   import ObjectiveDetailView from "$lib/components/celaut/ObjectiveDetailView.svelte";
   import { openForum } from "$lib/components/celaut/forumSidebar";
+  import { relationTopicOfObjectives } from "$lib/forumTopic";
   import { toasts } from "$lib/components/celaut/toastStore";
   import { portal } from "$lib/actions/portal";
 
@@ -768,26 +769,15 @@
     ? objectives.filter((s) => s.name === selectedObjective!.name && s.id !== selectedObjective!.id)
     : [];
 
-  // Canonical topic id for the relationship between two objectives. The id is
-  // strictly `{newer_objective}_{older_objective}` — newer box first, older second —
-  // ordered by creation height (tie-broken by boxId for determinism). Ordering
-  // by age means both objectives resolve the pair to the SAME topic, so the debate
-  // about how related they are lives in one shared thread rather than two.
-  function relationshipTopicId(a: Objective, b: Objective): string {
-    const aH = a.creationHeight ?? 0;
-    const bH = b.creationHeight ?? 0;
-    const aNewer = aH !== bH ? aH > bH : a.id > b.id;
-    const [nueva, antigua] = aNewer ? [a, b] : [b, a];
-    return `${nueva.id}_${antigua.id}`;
-  }
-
+  // The topic of a relation is the same from both sides: it uses the objects of the two
+  // objectives in the order of their bytes (see $lib/forumTopic), not a block height.
   // Open the shared relationship discussion for the selected objective and a sibling.
   // Guarded here (not in the template) so the null-narrowing of `selectedObjective`
   // happens in TS rather than via a non-null assertion in a Svelte handler.
   function discussRelationship(sibling: Objective): void {
     if (!selectedObjective) return;
     openForum(
-      relationshipTopicId(selectedObjective, sibling),
+      relationTopicOfObjectives(selectedObjective.id, sibling.id),
       `Relation: ${selectedObjective.name} ↔ ${sibling.name}`
     );
   }

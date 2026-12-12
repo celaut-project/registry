@@ -58,10 +58,8 @@ export interface Objective {
   /** Id `<type>:<digest>` of an off-chain source file (content.source). */
   sourceHash?: string;
   /**
-   * Block height at which the objective box was created. Used to canonically order
-   * an objective pair (newer vs older) when building a relationship topic id, so the
-   * same pair always resolves to the same `{newer_objective}_{older_objective}` topic
-   * regardless of which side you open the discussion from.
+   * Block height at which the objective box was created. For display only: the topic of
+   * a relation between two objectives does not use it (see forumTopic.ts).
    */
   creationHeight?: number;
   /**

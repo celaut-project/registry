@@ -14,6 +14,7 @@
   import { walletConnected } from 'wallet-svelte-component';
   import { reputation_proof, explorer_uri, source_explorer_url, web_explorer_uri_token } from '$lib/common/store';
   import { openForum } from './forumSidebar';
+  import { topicOfId } from '$lib/forumTopic';
   // Result submission routes through the data facade so the same call path
   // works in demo mode (mockDb) and live mode (ergoProvider → create_opinion).
   import { createResult } from '$lib/data';
@@ -609,7 +610,7 @@
                           <button
                             class="forum-toggle-sm"
                             type="button"
-                            on:click={() => openForum(result.id, `Result for ${formatServiceId(result.serviceId)} — ${benchmark.name}`)}
+                            on:click={() => openForum(topicOfId(result.id), `Result for ${formatServiceId(result.serviceId)} — ${benchmark.name}`)}
                             title="Open discussion for this result"
                           >
                             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -741,7 +742,7 @@
                 <button
                   class="discussion-toggle"
                   type="button"
-                  on:click={() => openForum(benchmark.id, `Benchmark: ${benchmark.name}${objectiveName ? ` — ${objectiveName}` : ''}`)}
+                  on:click={() => openForum(topicOfId(benchmark.id), `Benchmark: ${benchmark.name}${objectiveName ? ` — ${objectiveName}` : ''}`)}
                 >
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/>

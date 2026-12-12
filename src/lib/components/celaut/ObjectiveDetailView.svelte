@@ -21,6 +21,7 @@
   import { calculateObjectiveReputation, formatReputation, trimDecimals, NANOERG_PER_ERG } from '$lib/reputation';
   import { formatMetricValue } from '$lib/scoring';
   import { openForum } from '$lib/components/celaut/forumSidebar';
+  import { topicOfId } from '$lib/forumTopic';
 
   import type { Objective, Benchmark, Coverage } from '$lib/types';
   import type { FileSource } from 'source-application';
@@ -412,7 +413,7 @@
       <button
         class="open-discussion-link"
         type="button"
-        on:click={() => openForum(selectedObjective.id, `Objective: ${selectedObjective.name}`)}
+        on:click={() => openForum(topicOfId(selectedObjective.id), `Objective: ${selectedObjective.name}`)}
       >
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/>

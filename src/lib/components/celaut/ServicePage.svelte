@@ -12,6 +12,7 @@
   import type { NetworkDefinitionBox } from '$lib/types';
   import { toasts } from './toastStore';
   import { openForum } from './forumSidebar';
+  import { topicOfId } from '$lib/forumTopic';
   import { viewedNetworkId, networkPageReturn } from '$lib/stores';
   import ServiceSourceCard from './ServiceSourceCard.svelte';
   import ExplorerLink from './ExplorerLink.svelte';
@@ -113,7 +114,7 @@
     <button
       class="sp-forum-btn"
       type="button"
-      on:click={() => openForum(serviceId, `Service: ${formatServiceId(serviceId)}`)}
+      on:click={() => openForum(topicOfId(serviceId), `Service: ${formatServiceId(serviceId)}`)}
     >
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/>
