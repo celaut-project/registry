@@ -57,7 +57,7 @@ and every reference is an id `<type>:<digest>`, not a box id. Call
 `describe_opinion_types` to get each type with its id, R4 and descriptor text.
 
 Most tools require an `objectiveId` or `benchmarkId`, and **only `load_objectives`
-(and `describe_opinion_types`, `load_strict_definitions`) take no arguments**. So every
+(and `describe_opinion_types`, `load_network_definitions`) take no arguments**. So every
 session starts by listing objectives and picking an objective id from the results:
 
 ```
@@ -106,7 +106,7 @@ descriptors/opinion_types/*.descriptor   ← the opinion types of the registry (
 src/lib/registry/core.mjs   ← single source of truth (plain ESM, no Svelte/Vite)
 ├─ imported by  src/lib/api.ts      (the web app)
 ├─ imported by  mcp/server.mjs      (the MCP server maps load_* → tools)
-└─ imported by  mcp/publish.mjs     (build*Opinion; the tx comes from src/lib/registry/proofTx.mjs)
+└─ imported by  mcp/publish.mjs     (build*Opinion; the tx comes from src/lib/registry/opinionTx.mjs)
 ```
 
 Because the core is dependency-free ESM (only `@fleet-sdk/serializer`,
@@ -183,10 +183,10 @@ derived here.
   the content is a serialized `celaut.Service` fragment (protobuf), not decoded here.
 - service-metadata returns `{ …, content: { name, description, tags } }`.
 
-### `load_strict_definitions`, `load_trust_frameworks`
+### `load_network_definitions`, `load_trust_frameworks`
 
-- `load_strict_definitions { definitionId? }`: one per definition id (the id of its formal).
-- `load_trust_frameworks { definitionId }`: the assessments of a network definition; a
+- `load_network_definitions { networkId? }`: one per network id (the id of the canonical bytes of its formal).
+- `load_trust_frameworks { networkId }`: the assessments of a network definition; a
   framework whose action names are not the actions of the formal is dropped.
 
 ### `describe_opinion_types`
@@ -229,30 +229,27 @@ which the web app uses too.
 The `create_*` tools publish one opinion of the new reputation proof layout:
 
 - R4 = the digest of the formal of the type (no Type NFT, no data input);
-- R5 = the exact object bytes (an id text, or a service id text);
+- R5 = the object as bytes (32 or 64 bytes of a digest, or `Hash.type` then `Hash.value` of an id);
 - R6 = `(locked, id)`; R8 = `positive`;
-- R9 = the content, serialized exactly (JSON members sorted, no white space), or its
-  blake2b-256 digest in mode id. The mode is selected by size (id when the box would
-  pass 4096 bytes), or by the `mode` argument. In mode id the result has
-  `published.contentHex`: you must make those bytes available by their digest (for
-  example a source-application FILE_SOURCE); the tool does not upload them.
+- R9 = the content, as canonical JSON (RFC 8785), or its blake2b-256 digest in mode id.
+  The mode is selected by size (id when the content has more than 2048 bytes), or by the
+  `mode` argument. A benchmark and a result are always in mode id. In mode id the result has
+  `published.contentHex`: put those bytes at a link and publish a file-source of them
+  with source-application; the tool does not upload them. Numbers in a result are safe
+  integers, in the `unit` of the benchmark.
 
 `mainBoxId` is the box id of the **reserve box** of your proof in the new contract
 (R5 = its proof token id, R6 a pair). A profile of the old contract cannot pay: its
 tokens stay in the old ErgoTree.
 
-**Writes are off** until `CELAUT_REPUTATION_WRITES=1`: the new script is not accepted
-by the reputation-systems authors yet (nodo `contract/TODO.md` section 4). Use it only
-on testnet or a mock chain.
-
 | Tool | Main arguments |
 | --- | --- |
 | `create_objective` | `name`, `prose`, `formal` (required: the objective id is its id), `tags?`, `domain?`, `extends?` (objective ids), `source?` |
 | `create_coverage` | `serviceId`, and `objectiveId` (objective-coverage) or `benchmarkId` (benchmark-runner: the service RUNS that benchmark) |
-| `create_benchmark` | `objectiveId`, `name`, `description?`, `caseDescriptors?`, `performanceMetrics?`, `source?` |
+| `create_benchmark` | `objectiveId`, `name`, `description?`, `caseDescriptors?` (each with `unit`), `performanceMetrics?` (each with `unit`), `source?` |
 | `create_result` | `benchmarkId`, `serviceId`, `data` (`[{ caseMeta, metricsValues }]`), `notes?`, `timestamp?`, `source?` |
-| `create_strict_definition` | `kind`, `tag`, `prose`, `formal` (a string) |
-| `create_trust_framework` | `definitionId`, `actions` (`[{ name, trust, access }]`), `networkFormal?` |
+| `create_network_definition` | `name`, `prose`, `formal` (`{ actions, peer_discovery, protocol }`) |
+| `create_trust_framework` | `networkId`, `actions` (`[{ name, trust, access }]`), `networkFormal?` |
 | `create_service_data` | `serviceId`, `contentHex` (a serialized `celaut.Service` fragment) |
 | `create_service_metadata` | `serviceId`, `content` (`{ name, description, tags }`) |
 | `create_opinion` | `type`, `object`, `content`, `hex?` — a generic opinion; `positive` is `false` by default (a dispute with the same object and content) |
@@ -302,10 +299,14 @@ id that is not `<type>:<digest>`; nothing is published then.
 - What goes on chain (R4, R5, R6, R9) is built by the `build*Opinion` functions in
   `src/lib/registry/core.mjs`. The web app (`src/lib/ergoProvider.ts`) uses the same
   functions.
-- The transaction is built by `src/lib/registry/proofTx.mjs` (Fleet SDK), also used by
-  the web app. Only the signers (`SeedSigner`, `UnsignedSigner`) come from
-  `reputation-system/node`: its `create_opinion_with_signer` and `convertToRPBox` are
-  tied to the old contract.
+- The transaction is built by `create_opinion_with_signer` of `reputation-system/node`,
+  through `src/lib/registry/opinionTx.mjs`, also used by the web app. The signers
+  (`SeedSigner`, `UnsignedSigner`) come from the same entry. For a content that is
+  bytes, `opinionTx.mjs` uses a local builder of the same transaction (the library
+  takes only text or JSON).
+- The MCP server cannot load `source-application` (its entry imports Svelte). A content
+  in mode id (a benchmark, a result, a large objective) is returned as `contentHex`:
+  the publisher puts the bytes at a link and publishes a file-source of them.
 
 ### Tests
 
@@ -319,8 +320,8 @@ real key and nothing is broadcast.
   `UnsignedSigner`; only `fetch` (explorer) is mocked. It proves that a real
   unsigned EIP-12 transaction comes out (inputs without `spendingProof`, R4 = the
   digest of the formal, R5 = the exact object, R6 = the pair, no data input), that a
-  large result goes in mode id, and that writes are off without the flag.
-- `src/lib/registry/proofTx.mockchain.test.mjs`: `@fleet-sdk/mock-chain` runs the
+  large result goes in mode id, and that a result is in mode id.
+- `src/lib/registry/opinionTx.mockchain.test.mjs`: `@fleet-sdk/mock-chain` runs the
   transactions against the pinned ErgoTree of the new contract (owner accepted,
   another party refused).
 
@@ -336,7 +337,7 @@ is what is visible from the installed packages (`node_modules`, `package.json`):
 
 - `reputation-system` exports a Node entry, `reputation-system/node`, with the
   `Signer` abstraction (`SeedSigner`, `UnsignedSigner`), `create_opinion_with_signer`
-  and `create_profile_with_signer`. This registry uses it. Its `package.json` has
+  and `create_proof_with_signer`. This registry uses it. Its `package.json` has
   the script `"mcp": "node mcp/server.mjs"` and `@modelcontextprotocol/sdk`.
 - `forum-application` has the same `"mcp"` script and MCP SDK. `source-application`
   has no `"mcp"` script yet.

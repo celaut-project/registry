@@ -5,8 +5,10 @@
 > registry now reads and writes the layout of the new reputation proof contract
 > (`descriptors/contracts/reputation/ergo-reputation-proof.descriptor`: R4 = digest of
 > the formal of the opinion type, R6 = `(locked, id)`), through
-> `src/lib/registry/core.mjs` and `src/lib/registry/proofTx.mjs`. From this library it
-> uses only the signers until the library is updated. See README.md.
+> `src/lib/registry/core.mjs` and `src/lib/registry/opinionTx.mjs`. The names in the
+> text below are the old ones: `create_proof` is now `create_proof`,
+> `fetchAllUserProofs` is `fetchAllUserProofs`, and `fetchProofById` is
+> `fetchProofById`. See README.md.
 
 This library provides the core logic and functions for interacting with the Ergo Reputation System. It handles profile creation, opinion management, asset sacrifice, and data fetching from the blockchain.
 
@@ -79,10 +81,10 @@ interface OutputConfig {
 
 ### Profile & Opinion Management
 
-#### `create_profile`
+#### `create_proof`
 Creates a new reputation profile by minting a new reputation token.
 ```typescript
-async function create_profile(
+async function create_proof(
     explorerUri: string,
     total_supply: number,
     type_nft_id: string,
@@ -157,10 +159,10 @@ async function update_boxes(
 
 ### Data Fetching
 
-#### `fetchAllUserProfiles`
+#### `fetchAllUserProofs`
 Fetches all reputation profiles for the connected user.
 ```typescript
-async function fetchAllUserProfiles(
+async function fetchAllUserProofs(
     explorerUri: string,
     is_self_defined: boolean | null = null,
     types: string[] = [],
@@ -168,13 +170,13 @@ async function fetchAllUserProfiles(
 ): Promise<ReputationProof[]>
 ```
 
-#### `fetchProfileById`
+#### `fetchProofById`
 Fetches a complete `ReputationProof` by its token ID.
 
 This function retrieves all unspent boxes associated with the specified reputation token, reconstructs the full profile, and returns it as a `ReputationProof` object.
 
 ```typescript
-async function fetchProfileById(
+async function fetchProofById(
     explorerUri: string,
     tokenId: string
 ): Promise<ReputationProof | null>
@@ -190,7 +192,7 @@ async function fetchProfileById(
 
 **Example:**
 ```typescript
-const profile = await fetchProfileById(
+const profile = await fetchProofById(
     explorer_uri,
     "9f8b6e2a4d7c..."
 );
@@ -204,7 +206,7 @@ if (profile) {
 
 **Notes:**
 - Fetches all unspent boxes associated with the provided token ID.
-- Reconstructs the profile using the same logic as `fetchAllUserProfiles` and `fetchAllProfiles`.
+- Reconstructs the profile using the same logic as `fetchAllUserProofs` and `fetchAllProfiles`.
 - Type metadata will only be available if the corresponding `TypeNFT` information can be resolved; otherwise, unknown types are returned with placeholder values.
 - Returns the first reconstructed profile, since all boxes associated with a token belong to the same reputation proof.
 

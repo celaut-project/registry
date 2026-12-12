@@ -85,51 +85,72 @@ A box whose R5 is its own proof token id is a reserve box, not an opinion.
 **Ids, not box ids.** Anybody can recreate any box (also a locked one) through the
 public top-up path, and that changes its box id. So every reference is an id
 `<type>:<digest>` (rule 6.3 of nodo `contract/descriptors/REASON.md`; with
-blake2b-256, `<type>` is `0e5751c0…e3a8`):
+blake2b-256, `<type>` is `0e5751c0…3fa8`). The id is in base 16, and both parts have
+the same length for one hash type. In a register, an id is the bytes of `Hash.type`
+then the bytes of `Hash.value`. Inside a JSON content, an id is the base 16 text of
+those bytes, with no colon.
 
-| Entity | R5 (object) | R9 (content) | Its id |
+| Entity | R5 (object) | Content (R9, or its digest in mode id) | Its id |
 |---|---|---|---|
-| Objective | id of the UTF-8 bytes of its formal | JSON `{domain, extends, formal, name, prose, source, tags}` | id of the formal (= R5) |
-| Benchmark | the objective id | JSON `{case_descriptors, description, name, objective, performance_metrics, source}` | id of the content |
-| Result | the benchmark id | JSON `{data, notes, service, source, timestamp}` | id of the content |
-| Coverage (objective-coverage) | the objective id | the service id text | — |
-| Runner (benchmark-runner) | the benchmark id | the service id text | — |
-| Strict definition | id of its member formal | JSON `{formal, kind, prose, tag}` | id of the formal (= R5) |
-| Trust framework | the strict definition id | JSON `{actions: [{access, name, trust}]}` | id of the content |
-| Service data | the service id text | a serialized `celaut.Service` fragment (protobuf) | — |
-| Service metadata | the service id text | JSON `{description, name, tags}` | — |
+| Objective | the 32 bytes of the digest of the UTF-8 bytes of its formal | canonical JSON `{domain, extends, formal, name, prose, source, tags}` | `blake2b-256` of the formal (= R5) |
+| Benchmark | the objective (32 bytes) | canonical JSON `{case_descriptors, description, name, objective, performance_metrics, source}`; each descriptor and metric has a `unit` | the opinion id of the content |
+| Result | the benchmark id (`Hash.type` then `Hash.value`) | canonical JSON `{benchmark, data, notes, service, source, timestamp}`; the numbers are safe integers in the unit of the benchmark | the opinion id of the content |
+| Coverage (objective-coverage) | the objective (32 bytes) | `Hash.type` then `Hash.value` of a service (bytes) | none |
+| Runner (benchmark-runner) | the benchmark id | `Hash.type` then `Hash.value` of a service (bytes) | none |
+| Network definition | the 32 bytes of the digest of the canonical bytes of its formal | canonical JSON `{formal, name, prose}` | `blake2b-256` of the canonical formal (= R5) |
+| Trust framework | the network id (32 bytes) | canonical JSON `{actions: [{access, name, trust}]}`, sorted by name | the opinion id of the content |
+| Service data | the service id (`Hash.type` then `Hash.value`) | a serialized `celaut.Service` fragment (bytes) | none |
+| Service metadata | the service id | canonical JSON `{description, name, tags}` | none |
 
-The writer serializes JSON content exactly (members sorted by their bytes, no white
-space), so one content gives one id. The reader refuses a member two times, other
-members, and lone surrogate escapes, and reads a number as an exact decimal.
+The opinion id of a content is the blake2b-256 digest of its bytes. The writer
+serializes JSON as the canonical JSON of RFC 8785 (members sorted by UTF-16 code
+units, no white space, numbers as ECMAScript writes them), so one content gives one
+id. The reader refuses a content that is not canonical: white space, another order of
+the members, a member two times, an escape that the writer does not use, a number in
+another form, a BOM, or a lone surrogate. See `canonicalize` and `parseCanonicalJson`
+in `src/lib/registry/core.mjs`.
+
+**Content modes.** `inline`: R9 is the content. `id`: R9 is the blake2b-256 digest of
+the content. The default is `auto`: mode id when the content has more than 2048 bytes
+(`MAX_INLINE_CONTENT_BYTES` of reputation-system). A benchmark and a result are always
+in mode id. The bytes of a content in mode id come from the ContentStore of
+source-application (`src/lib/contentStore.ts`): it finds the file-source opinions of the
+digest, downloads their links, and gives the first bytes with that digest. The registry
+has no hosting. When a publisher writes in mode id, the publisher can give a link
+where the bytes are. The registry then publishes a file-source of the content with that
+link (`ContentSourceOffer` in `src/lib/types.ts`), after the opinion. If the offer uses
+the proof that paid the opinion, wait until the opinion is confirmed: the opinion spent
+the reserve box of that proof.
 
 Many publishers can publish on one objective (one formal): the reader groups the
-opinions by object and weighs them by amount and polarity. The registry locks the
-opinions that it writes, also results and coverages (an earlier version of this file
-said that results and coverages were updatable; the code always locked them).
+opinions by object and weighs them by amount and polarity. The registry publishes its
+opinions with `locked = false` (the author can change them).
 
 | Type | Descriptor id (R4 is the part after the colon) |
 |---|---|
-| `objective` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:9accb0b8845507306308f561363ac836a4266be3c60e440400afe82f51298493` |
-| `objective-benchmark` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:f045df93cfe34230010589149e15bc5bce6dd97fd3887ca16f7f29cf08976fda` |
-| `benchmark-result` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:89a7ed0cf86328db79842b648be916558aafb52197399e5ecdd7c4136a7107ae` |
-| `objective-coverage` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:917bc9028e5743a91891d5180310ac733cf342a827c82a9bcb0123bbe9490816` |
-| `benchmark-runner` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:c5acc33f9792be7078f5cc474a3a494fdca117ad1cf1d2429ccceb4f93a680b7` |
-| `strict-definition` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:cbf6004ef3db087eee8aee66fe239a18e0ae33f61e32ea193c9bc17a5e288e6e` |
-| `dependency-trust-framework` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:bd76dfecc247e0062dc4347be1074ef4dccdd35b0e8f4d9175d62a9265da3d29` |
-| `service-data` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:2231cc49f0842416867d3acd97843f0390875bf222a7d6cfc81c67ad559541c1` |
-| `service-metadata` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:f72b88aa07ef61afd52c3ea4672b767501b990c9d7265e8054649a6b8efe0873` |
+| `objective` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:abaedca7c353f8fce01ebf0566ba222951af293a54a3e2dc8d722e440d9b5be2` |
+| `objective-benchmark` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:91c2b0d7ce4edcbd2cfe3176840408c355846515452372a217f765f402e0671c` |
+| `benchmark-result` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:a91895e603ec3ffd912817342e683ce940aa5d52c8e19df083733c5cca6c87ec` |
+| `objective-coverage` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:e46bcc96c04798f556236b19991bd46c9160d4413632cb95352eef204d017360` |
+| `benchmark-runner` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:23deb75e6b4a9f519f18f8a5c77e71507d042f4e73d29a4a8336536ef267ed80` |
+| `network-definition` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:26e60d9297dede3272360b822a21158393a3967398ecfc0ec32606c0570e297a` |
+| `dependency-trust-framework` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:26cb9f9c74d91fa2130fb71994b85b5affd46544d416bf5b43b22342866755b0` |
+| `service-data` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:c87de48af1abbaefcf96d92e970c8a969793b2e96fe1f2c6454ee748e4c6e59d` |
+| `service-metadata` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:c089b90faefe40b106147f6841009579f3c3fdecfc07043bbb41ca88dd2757f0` |
 
 The generated map `src/lib/registry/opinionTypes.generated.mjs` (from
 `node scripts/opinion-types.mjs`) is the single source of truth for these R4 values in
-this repo; `src/lib/registry/opinionTypes.test.mjs` recomputes them and compares the
-files with nodo. After a change in nodo: `node scripts/opinion-types.mjs --sync`.
+this repo; `src/lib/registry/opinionTypes.test.mjs` recomputes them, compares the
+files with nodo, and checks that each cited id exists in nodo, in the descriptors of
+reputation-system, or among these types. After a change in nodo:
+`node scripts/opinion-types.mjs --sync`. The type `network-definition` replaces the
+old type `strict-definition`.
 
-> **Status.** The new contract is not accepted by the reputation-systems authors yet
-> (nodo `contract/TODO.md` section 4). The registry reads the new layout, and its
-> writes are off until `CELAUT_REPUTATION_WRITES=1` (testnet or a mock chain only).
-> Boxes of the old contract (Type NFTs) are not read: the old ErgoTree keeps their
-> tokens and ERG, so reputation starts again from zero.
+> **Status.** The reputation-systems authors accepted the new script. Nothing was
+> published with the old types, so the ids changed with no migration. Boxes of the old
+> contract (Type NFTs) are not read: the old ErgoTree keeps their tokens and ERG, so
+> reputation starts again from zero. A reserve box has R4 = `PROOF_DESCRIPTION_TYPE_ID`
+> of reputation-system.
 
 ---
 
@@ -174,20 +195,24 @@ The component auto-detects Nautilus and SAFEW and manages all reactive state.
 ## How to create and publish entities
 
 Publishing goes through `src/lib/registry/core.mjs` (what goes on chain: the
-`build*Opinion` functions) and `src/lib/registry/proofTx.mjs` (the Fleet SDK
-transaction of the new contract). The web app and the MCP server use the same two
-modules. The `reputation-system` library still writes the old layout (Type NFT in R4,
-Boolean R6), so it is used only for its wallet signers until it is updated.
+`build*Opinion` functions) and `src/lib/registry/opinionTx.mjs` (a wrapper of
+`create_opinion_with_signer` of `reputation-system`). The web app and the MCP server
+use the same two modules.
 
 ```typescript
 import { buildObjectiveOpinion } from '$lib/registry/core.mjs';
-import { parseReserveBox, publishOpinionWithSigner, nautilusSigner } from '$lib/registry/proofTx.mjs';
+import { parseReserveBox, publishOpinionWithSigner, NautilusSigner } from '$lib/registry/opinionTx.mjs';
 
 const plan = buildObjectiveOpinion({ name: 'Optimal XAU/BTC', prose: '…', formal: 'objective=…' });
-// plan.r4 = digest of the objective formal, plan.object = UTF-8 of plan.id, plan.r9 = content
+// plan.r4 = digest of the formal of the type, plan.object = 32 bytes, plan.content = the bytes
 const reserve = parseReserveBox(reserveBoxFromExplorer); // R5 = its proof token id
-await publishOpinionWithSigner(nautilusSigner, reserve, plan, 1);
+await publishOpinionWithSigner(new NautilusSigner(), explorerUri, reserve, plan, 1);
 ```
+
+Known limit: `create_opinion` takes a content that is text or JSON. The types
+objective-coverage, benchmark-runner and service-data have a content that is bytes.
+`opinionTx.mjs` writes these with a local builder of the same transaction, until the
+library takes a `Uint8Array`.
 
 ---
 

@@ -15,9 +15,10 @@ A **Network Definition** is a *Strict Definition* — an improvable, brand-free
 formalization of a single communication domain. It answers *what this network
 is*, with three fields:
 
-- **Tag** — a short machine key, `network:<slug>` (e.g. `network:celaut-comm-domain`).
+- **Name** — a short name for a person.
 - **Prose** — the human-readable definition of the domain.
-- **Formal** — a machine-checkable spec:
+- **Formal** — a machine-checkable spec, an object with the members `actions`,
+  `peer_discovery` and `protocol`:
   - **Protocol** — the transport / comm stack, e.g. `grpc/celaut-v1`.
   - **Peer Discovery** — how peers find each other: `static`, `environment_variable`, `dht`, …
   - **Actions** — a **dict** mapping each fundamental action's `name` to a short
@@ -26,13 +27,12 @@ is*, with three fields:
 A definition is **self-contained**: it points at nothing and carries its whole
 payload inline. Anyone can publish one, and anyone can publish a better one.
 
-On chain it is an opinion of the type `strict-definition`
-(`descriptors/opinion_types/strict-definition.descriptor`). Its formal is a string; for
-a network the registry writes it as canonical JSON
-`{"actions":{…},"peer_discovery":"…","protocol":"…"}` (members sorted, no white space).
-The **id of the definition** is the id of the UTF-8 bytes of that formal
-(`<type>:<blake2b-256 digest>`), and R5 holds that id. All references use this id,
-never a box id: a box id changes when the box is recreated.
+On chain it is an opinion of the type `network-definition`
+(`descriptors/opinion_types/network-definition.descriptor`). The content is the canonical
+JSON `{"formal":{"actions":{…},"peer_discovery":"…","protocol":"…"},"name":"…","prose":"…"}`.
+The **id of the network** is the id `<type>:<blake2b-256 digest>` of the canonical bytes
+of the formal only (not the name, not the prose). R5 holds the 32 bytes of that digest.
+All references use this id, never a box id: a box id changes when the box is recreated.
 
 ## 2. Dependency & Trust Framework (the *how trustworthy*)
 
@@ -42,8 +42,8 @@ action** on the **Sigmaverse Quality Standard**. Multiple frameworks can assess
 the same network — assessment is a permissionless, peer-reviewed act, not the
 network author's privilege.
 
-On chain it is an opinion of the type `dependency-trust-framework`: R5 is the id of the
-definition, and R9 is the canonical JSON `{"actions":[{"access":…,"name":…,"trust":…}]}`.
+On chain it is an opinion of the type `dependency-trust-framework`: R5 is the 32 bytes of the
+id of the network, and R9 is the canonical JSON `{"actions":[{"access":…,"name":…,"trust":…}]}`.
 The reader drops a framework whose action names are not exactly the actions of the
 formal of that definition.
 
