@@ -51,41 +51,44 @@ is optional (the default explorer API is used when it is omitted). Run
 
 ## Discovery flow — start with `load_objectives`
 
-> Note: the Objective Type NFT id is a placeholder until it is minted, so until then `load_objectives` returns an empty list (and `load_objective_tree` returns `objective: null`). Set the id in `src/lib/registry/core.mjs` (`OBJECTIVE_TYPE_ID`).
+The registry reads the layout of the new reputation proof contract: R4 is the
+blake2b-256 digest of the formal of each opinion type (`descriptors/opinion_types/`),
+and every reference is an id `<type>:<digest>`, not a box id. Call
+`describe_opinion_types` to get each type with its id, R4 and descriptor text.
 
-Four of the five tools require an `objectiveBoxId` or `benchmarkId`, and **only
-`load_objectives` takes no arguments**. There is no other entry point, so every
-session starts by listing objectives and picking a box id from the results:
+Most tools require an `objectiveId` or `benchmarkId`, and **only `load_objectives`
+(and `describe_opinion_types`, `load_strict_definitions`) take no arguments**. So every
+session starts by listing objectives and picking an objective id from the results:
 
 ```
-load_objectives                         (no args)  → [ { boxId, name, ... }, ... ]
-   │  pick a boxId
+load_objectives                         (no args)  → [ { id, name, ... }, ... ]
+   │  pick an id
    ▼
-load_objective_tree { objectiveBoxId }      → objective + coverages + benchmarks + results
+load_objective_tree { objectiveId }      → objective + coverages + benchmarks + results
 ```
 
-Worked example:
+Worked example (`H` is the blake2b-256 hash type `0e5751c0…e3a8`):
 
 ```jsonc
-// 1. List objectives — the only argument-free tool.
+// 1. List objectives — one per objective id (the id of its formal).
 load_objectives()
 // → [
-//     { "boxId": "3f1c9a...e7", "name": "Optimal XAU/BTC Performance",
-//       "tags": ["trading", "gold"], "extendedObjectiveBoxIds": [] },
-//     { "boxId": "8b204d...aa", "name": "Sat-sorter", "tags": ["utxo"] }
+//     { "id": "H:3f1c9a…e7", "boxId": "…", "name": "Optimal XAU/BTC Performance",
+//       "tags": ["trading", "gold"], "extends": [], "weight": 12, "opinions": [ … ] },
+//     { "id": "H:8b204d…aa", "name": "Sat-sorter", "tags": ["utxo"] }
 //   ]
 
-// 2. Take a boxId from step 1 and load the full tree in one call.
-load_objective_tree({ "objectiveBoxId": "3f1c9a...e7" })
+// 2. Take an id from step 1 and load the full tree in one call.
+load_objective_tree({ "objectiveId": "H:3f1c9a…e7" })
 // → {
-//     "objective":      { "boxId": "3f1c9a...e7", "name": "Optimal XAU/BTC Performance", ... },
-//     "coverages":  [ { "boxId": "c0ffee...", "serviceId": "9a77..." } ],
-//     "benchmarks": [ { "id": "bench01...", "name": "12-month backtest",
-//                       "results": [ { "id": "res01...", "serviceId": "9a77..." } ] } ]
+//     "objective":  { "id": "H:3f1c9a…e7", "name": "Optimal XAU/BTC Performance", ... },
+//     "coverages":  [ { "serviceId": "H:9a77…", "weight": 3 } ],
+//     "benchmarks": [ { "id": "H:bench01…", "name": "12-month backtest",
+//                       "results": [ { "id": "H:res01…", "serviceId": "H:9a77…" } ] } ]
 //   }
 ```
 
-If you need finer-grained access, the same `objectiveBoxId` feeds `load_coverages`
+If you need finer-grained access, the same `objectiveId` feeds `load_coverages`
 and `load_benchmarks`, and a `benchmarkId` from `load_benchmarks` feeds
 `load_results`. `load_objective_tree` is just the convenience call that bundles all
 of them.
@@ -94,26 +97,30 @@ of them.
 
 `mcp/server.mjs` is a **thin wrapper**. It contains only the MCP tool registry
 and handlers; it implements no chain logic of its own. Every `load_*` function,
-the Type NFT ids, the Explorer box search, and the R9 parsers live once in the
-shared, framework-agnostic core:
+the opinion types (R4), the Explorer box search, the box parser and the content
+parsers live once in the shared, framework-agnostic core:
 
 ```
+descriptors/opinion_types/*.descriptor   ← the opinion types of the registry (kept here)
+  └─ scripts/opinion-types.mjs → src/lib/registry/opinionTypes.generated.mjs (name → id, R4)
 src/lib/registry/core.mjs   ← single source of truth (plain ESM, no Svelte/Vite)
-├─ imported by  src/lib/api.ts      (the web app re-exports the Type NFT ids)
-└─ imported by  mcp/server.mjs      (the MCP server maps load_* → tools)
+├─ imported by  src/lib/api.ts      (the web app)
+├─ imported by  mcp/server.mjs      (the MCP server maps load_* → tools)
+└─ imported by  mcp/publish.mjs     (build*Opinion; the tx comes from src/lib/registry/proofTx.mjs)
 ```
 
-Because the core is dependency-free ESM (only `@fleet-sdk/serializer` + global
-`fetch`), it runs unchanged under both Vite and bare Node. The server therefore
+Because the core is dependency-free ESM (only `@fleet-sdk/serializer`,
+`@fleet-sdk/crypto` + global `fetch`), it runs unchanged under both Vite and bare Node. The server therefore
 **cannot drift** from the app: the load functions and ids are literally the same
 module, not a hand-copied mirror.
 
-> Note: the Type NFT ids are placeholders until real Type NFTs are minted, so
-> these queries return empty arrays — the same behaviour as the web app's live
-> mode. The web app's *transport* differs (it uses `reputation-system`'s
-> `searchBoxes` in the browser); the core inlines the equivalent register search
-> so it works under Node. Everything else — ids, parsing, `load_*` shapes — is
-> shared.
+> Note: no box of the new contract exists yet, so these queries return empty
+> arrays on mainnet. The search key (`ergoTreeTemplateHash`
+> `8fdacbc1…c44d`, the template of the pinned ErgoTree) and the R4/R5 filters must be
+> checked against the explorer when the first box exists. Boxes of the old contract
+> (Type NFT in R4, Boolean R6) are not read. In mode id (R6.id = true) the MCP server
+> has no content resolver, so such content is unknown (the web app resolves it
+> through source-application FILE_SOURCE boxes).
 
 ## Tools
 
@@ -123,25 +130,28 @@ List every registered Objective (problem marker).
 
 - **Args:** none.
 - **Returns:** array of
-  `{ boxId, profileId, name, prose, formal, tags[], domain, extendedObjectiveBoxIds[], sourceHash? }`.
+  `{ id, boxId, profileId, name, prose, formal, tags[], domain, extends[], source?, mode, weight, opinions[] }`.
+  `id` is the id of the formal; `boxId` is only the box of the heaviest positive
+  opinion; `weight` is the net amount (negative opinions subtract).
 
 ### `load_coverages`
 
 Coverages for one Objective — the services that address it. Includes both **direct**
-coverages (Coverage boxes pointing at the objective) and services that **indirectly**
-cover it by appearing as the `service_id` of a Result under one of the objective's
-Benchmarks. The list is deduped by `serviceId` (direct coverages win).
+coverages (objective-coverage opinions about the objective id, grouped by service and
+weighed) and services that **indirectly** cover it by being the `service` of a positive
+Result under one of the objective's Benchmarks (`indirect: true`). Direct coverages win.
 
-- **Args:** `{ objectiveBoxId: string }` (hex box id).
-- **Returns:** array of `{ boxId, profileId, serviceId? }`.
+- **Args:** `{ objectiveId: string }`.
+- **Returns:** array of `{ boxId, profileId, serviceId, weight, opinions?, indirect? }`.
 
 ### `load_benchmarks`
 
 Benchmarks defined under one Objective (the "how to measure" specs).
 
-- **Args:** `{ objectiveBoxId: string }` (hex box id).
+- **Args:** `{ objectiveId: string }`.
 - **Returns:** array of
-  `{ id, profileId, objectiveBoxId, name, description, caseDescriptors[], performanceMetrics[], sourceHash? }`
+  `{ id, boxId, profileId, objectiveId, name, description, caseDescriptors[], performanceMetrics[], source?, mode, weight, opinions[] }`
+  (`id` is the id of the content)
   where `caseDescriptors[i] = { name, description }` and
   `performanceMetrics[i] = { name, description, higherIsBetter }`.
 
@@ -149,33 +159,51 @@ Benchmarks defined under one Objective (the "how to measure" specs).
 
 Results submitted against one Benchmark.
 
-- **Args:** `{ benchmarkId: string }` (hex Benchmark box id).
+- **Args:** `{ benchmarkId: string }` (a benchmark id).
 - **Returns:** array of
-  `{ id, profileId, benchmarkId, serviceId, data[], notes, timestamp, sourceHash? }`
+  `{ id, boxId, profileId, benchmarkId, serviceId, data[], notes, timestamp, source?, mode, weight, opinions[] }`
   where each `data[i] = { caseMeta: number[], metricsValues: number[] }` and
   indexes line up positionally with the parent Benchmark's `caseDescriptors`
   and `performanceMetrics`.
 
 ### `load_benchmark_coverages`
 
-Coverages that target a Benchmark: the services that **run** it. A service with a
-Result in the benchmark is a *solution* of the objective (it is in `load_coverages`), and it
-is deliberately not derived here.
+The services that **run** a Benchmark: opinions of the type benchmark-runner (a type
+of its own, apart from objective-coverage). A service with a Result in the benchmark is
+a *solution* of the objective (it is in `load_coverages`), and it is deliberately not
+derived here.
 
-- **Args:** `{ benchmarkId: string }` (hex Benchmark box id).
-- **Returns:** array of `{ boxId, profileId, serviceId?, benchmarkId }`.
+- **Args:** `{ benchmarkId: string }` (a benchmark id).
+- **Returns:** array of `{ boxId, profileId, serviceId, benchmarkId, weight, opinions }`.
+
+### `load_service_data`, `load_service_metadata`
+
+- **Args:** `{ serviceId: string }`, a service id `<type>:<digest>` with its hash type.
+- service-data returns `{ boxId, profileId, serviceId, mode, contentDigest, contentHex?, positive, amount }`:
+  the content is a serialized `celaut.Service` fragment (protobuf), not decoded here.
+- service-metadata returns `{ …, content: { name, description, tags } }`.
+
+### `load_strict_definitions`, `load_trust_frameworks`
+
+- `load_strict_definitions { definitionId? }`: one per definition id (the id of its formal).
+- `load_trust_frameworks { definitionId }`: the assessments of a network definition; a
+  framework whose action names are not the actions of the formal is dropped.
+
+### `describe_opinion_types`
+
+No args. Returns `{ reputationProtocolId, ergoTreeTemplateHash, types: [{ name, id, r4, file, descriptor }] }`.
 
 ### `load_objective_tree`
 
 Convenience tool — returns an Objective plus its Coverages, Benchmarks, the Results under each
 Benchmark and the services that run it, in a single nested payload.
 
-- **Args:** `{ objectiveBoxId: string, inherit?: boolean }`. `inherit` is `true` by default.
+- **Args:** `{ objectiveId: string, inherit?: boolean }`. `inherit` is `true` by default.
 - **Returns:** `{ objective, coverages[], benchmarks: (Benchmark & { results: Result[], coverages: Coverage[] })[], extends[], extendedBy[] }`.
 
 #### Extended objectives
 
-An objective lists the objectives it extends in `extended_objective_boxes`. The one that extends is the
+An objective lists the ids of the objectives it extends in `extends` (in its content). The one that extends is the
 *parent* (the web app shows it, and nests the extended one under it), and it **inherits the
 coverages and benchmarks** of the objectives that it extends, through any depth. So a general
 objective extends the specific ones, and the services of the specific ones are services of the
@@ -186,32 +214,53 @@ general one:
 ```
 
 With `inherit` (the default), `load_objective_tree` includes those coverages and benchmarks.
-Each inherited entry has `inheritedFrom`, the box id of the objective that owns it; an own entry
+Each inherited entry has `inheritedFrom`, the id of the objective that owns it; an own entry
 has none. A service is listed once (the own coverage first, then the nearest). `extends`
-lists the objectives reached (`{ boxId, name }`, nearest first) and `extendedBy` the objectives
+lists the objectives reached (`{ id, name }`, nearest first) and `extendedBy` the objectives
 that extend this one directly. A cycle is cut where it closes. `inherit: false` gives only
 what the objective itself has. `load_coverages`, `load_benchmarks` and `load_results` never
-inherit: they are one objective's own boxes.
+inherit: they are one objective's own opinions.
 
 The inheritance is one function (`applyObjectiveInheritance` in `src/lib/registry/core.mjs`),
 which the web app uses too.
 
 ## Publishing on chain
 
-The `create_objective`, `create_coverage`, `create_benchmark` and `create_result`
-tools publish a reputation opinion (`create_service_data` and
-`create_service_metadata` do the same for service info). They need `mainBoxId`:
-the hex box id of the reputation profile box that pays the opinion.
+The `create_*` tools publish one opinion of the new reputation proof layout:
+
+- R4 = the digest of the formal of the type (no Type NFT, no data input);
+- R5 = the exact object bytes (an id text, or a service id text);
+- R6 = `(locked, id)`; R8 = `positive`;
+- R9 = the content, serialized exactly (JSON members sorted, no white space), or its
+  blake2b-256 digest in mode id. The mode is selected by size (id when the box would
+  pass 4096 bytes), or by the `mode` argument. In mode id the result has
+  `published.contentHex`: you must make those bytes available by their digest (for
+  example a source-application FILE_SOURCE); the tool does not upload them.
+
+`mainBoxId` is the box id of the **reserve box** of your proof in the new contract
+(R5 = its proof token id, R6 a pair). A profile of the old contract cannot pay: its
+tokens stay in the old ErgoTree.
+
+**Writes are off** until `CELAUT_REPUTATION_WRITES=1`: the new script is not accepted
+by the reputation-systems authors yet (nodo `contract/TODO.md` section 4). Use it only
+on testnet or a mock chain.
 
 | Tool | Main arguments |
 | --- | --- |
-| `create_objective` | `name`, `prose`, `formal?`, `tags?`, `domain?`, `extendedObjectiveBoxIds?`, `sourceHash?` |
-| `create_coverage` | `objectiveBoxId`, `serviceId?`, `benchmarkId?` (the service RUNS that benchmark) |
-| `create_benchmark` | `objectiveBoxId`, `name`, `description?`, `caseDescriptors?`, `performanceMetrics?` |
-| `create_result` | `benchmarkId`, `serviceId`, `data` (`[{ caseMeta, metricsValues }]`), `notes?`, `timestamp?` |
+| `create_objective` | `name`, `prose`, `formal` (required: the objective id is its id), `tags?`, `domain?`, `extends?` (objective ids), `source?` |
+| `create_coverage` | `serviceId`, and `objectiveId` (objective-coverage) or `benchmarkId` (benchmark-runner: the service RUNS that benchmark) |
+| `create_benchmark` | `objectiveId`, `name`, `description?`, `caseDescriptors?`, `performanceMetrics?`, `source?` |
+| `create_result` | `benchmarkId`, `serviceId`, `data` (`[{ caseMeta, metricsValues }]`), `notes?`, `timestamp?`, `source?` |
+| `create_strict_definition` | `kind`, `tag`, `prose`, `formal` (a string) |
+| `create_trust_framework` | `definitionId`, `actions` (`[{ name, trust, access }]`), `networkFormal?` |
+| `create_service_data` | `serviceId`, `contentHex` (a serialized `celaut.Service` fragment) |
+| `create_service_metadata` | `serviceId`, `content` (`{ name, description, tags }`) |
+| `create_opinion` | `type`, `object`, `content`, `hex?` — a generic opinion; `positive` is `false` by default (a dispute with the same object and content) |
 | `submit_signed_transaction` | `signedTransaction` (external signing, step 2) |
 
-All of them accept `tokenAmount?` (default 1) and `address?` (external signing).
+All of them accept `tokenAmount?` (default 1; the weight), `positive?`, `locked?`
+(default true), `mode?` and `address?` (external signing). Service ids are
+`<type>:<digest>` with the hash type; a benchmark runner needs a blake2b-256 service id.
 
 ### Two ways to sign
 
@@ -243,38 +292,40 @@ submit_signed_transaction({ "signedTransaction": { … } })
 // → { "submitted": true, "txId": "…" }
 ```
 
-Until the Objective Type NFT is minted (`OBJECTIVE_TYPE_ID` in
-`src/lib/registry/core.mjs`), `create_objective` fails with a "placeholder" error
-and publishes nothing.
+`create_objective` refuses an empty formal, and every tool refuses an id or a service
+id that is not `<type>:<digest>`; nothing is published then.
 
 ### No repeated code
 
 `mcp/publish.mjs` only connects things that already exist:
 
-- What goes on chain (Type NFT, R5 pointer, R9 content) is built by
-  `buildObjectiveOpinion`, `buildCoverageOpinion`, `buildBenchmarkOpinion` and
-  `buildResultOpinion` in `src/lib/registry/core.mjs`. The web app
-  (`src/lib/ergoProvider.ts`) uses the same functions.
-- The transaction, the signers (`SeedSigner`, `UnsignedSigner`) and
-  `convertToRPBox` come from `reputation-system/node`.
+- What goes on chain (R4, R5, R6, R9) is built by the `build*Opinion` functions in
+  `src/lib/registry/core.mjs`. The web app (`src/lib/ergoProvider.ts`) uses the same
+  functions.
+- The transaction is built by `src/lib/registry/proofTx.mjs` (Fleet SDK), also used by
+  the web app. Only the signers (`SeedSigner`, `UnsignedSigner`) come from
+  `reputation-system/node`: its `create_opinion_with_signer` and `convertToRPBox` are
+  tied to the old contract.
 
 ### Tests
 
-`npx vitest run mcp` runs two files. Nothing is signed with a real key and
-nothing is broadcast.
+`npx vitest run mcp src/lib/registry` runs these files. Nothing is signed with a
+real key and nothing is broadcast.
 
-- `mcp/publish.test.mjs`: mocked `fetch` and mocked `create_opinion_with_signer`,
-  public BIP-39 test seed. It checks signer selection, the content of the four
-  uploads and `submit_signed_transaction`.
-- `mcp/publish.unsigned.test.mjs`: the real `create_opinion_with_signer` with the
-  real `UnsignedSigner` and Fleet SDK; only `fetch` (explorer) is mocked. It
-  proves that a real unsigned EIP-12 transaction comes out (inputs without
-  `spendingProof`, Type NFT in R4, pointer in R5) and that no request other than
-  GET is made.
+- `mcp/publish.test.mjs`: mocked `fetch` and mocked `publishOpinionWithSigner`,
+  public BIP-39 test seed. It checks signer selection, the reserve box checks, the
+  R4/R5/R9 of each upload, the dispute action and `submit_signed_transaction`.
+- `mcp/publish.unsigned.test.mjs`: the real Fleet adapter with the real
+  `UnsignedSigner`; only `fetch` (explorer) is mocked. It proves that a real
+  unsigned EIP-12 transaction comes out (inputs without `spendingProof`, R4 = the
+  digest of the formal, R5 = the exact object, R6 = the pair, no data input), that a
+  large result goes in mode id, and that writes are off without the flag.
+- `src/lib/registry/proofTx.mockchain.test.mjs`: `@fleet-sdk/mock-chain` runs the
+  transactions against the pinned ErgoTree of the new contract (owner accepted,
+  another party refused).
 
-Limits: mock-chain is not used, and the internal path (`SeedSigner` signing and
-posting to a node) is not run end to end, because that needs a node to accept
-the transaction.
+Limit: the internal path (`SeedSigner` signing and posting to a node) is not run end
+to end, because that needs a node to accept the transaction.
 
 ## Inheritance of MCPs from the libraries (forum-application, source-application)
 

@@ -19,13 +19,11 @@
   import { createStrictDefinition, createTrustFramework } from '$lib/data';
   import {
     makeNetworkDefinition,
-    encodeStrictDefinitionR9,
     isNetworkDefinition
   } from '$lib/strictDefinition';
   import {
     TrustLevel,
     AccessLevel,
-    encodeFrameworkR9,
     computeFrameworkScores
   } from '$lib/trustFramework';
   import type { StrictDefinitionBox, TrustFrameworkBox } from '$lib/types';
@@ -57,7 +55,7 @@
   onMount(async () => {
     await loadNetworks();
     if (networkId && networkId !== 'new') {
-      const match = networks.find(n => n.boxId === networkId);
+      const match = networks.find(n => n.id === networkId);
       if (match) await selectNetwork(match);
     }
     if (networkId === 'new') showCreateForm = true;
@@ -78,17 +76,17 @@
 
   async function selectNetwork(def: StrictDefinitionBox) {
     selectedNetwork = def;
-    viewedNetworkId.set(def.boxId);
+    viewedNetworkId.set(def.id);
     showCreateForm = false;
     loadingFrameworks = true;
     try {
-      selectedFrameworks = await loadTrustFrameworks(def.boxId);
+      selectedFrameworks = await loadTrustFrameworks(def.id);
     } catch {
       selectedFrameworks = [];
     } finally {
       loadingFrameworks = false;
     }
-    updateUrl(def.boxId);
+    updateUrl(def.id);
   }
 
   function updateUrl(boxId: string) {
@@ -123,8 +121,7 @@
         peerDiscovery: formData.peerDiscovery,
         actions: formData.actions
       });
-      const content = encodeStrictDefinitionR9(def);
-      await createStrictDefinition({ content, tokenAmount: 1, mainBox: currentMainBox() });
+      await createStrictDefinition({ content: def, tokenAmount: 1, mainBox: currentMainBox() });
       toasts.success($demoMode ? 'Network definition created (demo mode).' : 'Network definition published on-chain.');
       showCreateForm = false;
       await loadNetworks();
@@ -141,17 +138,15 @@
       return;
     }
     try {
-      const content = encodeFrameworkR9(
-        actions.map(a => ({ name: a.name, trust: a.trust, access: a.access }))
-      );
       await createTrustFramework({
-        strictDefinitionBoxId: selectedNetwork.boxId,
-        content,
+        definitionId: selectedNetwork.id,
+        networkFormal: selectedNetwork.content.formal,
+        content: { actions: actions.map(a => ({ name: a.name, trust: a.trust, access: a.access })) },
         tokenAmount: 1,
         mainBox: currentMainBox()
       });
       toasts.success($demoMode ? 'Trust framework published (demo mode).' : 'Trust framework published on-chain.');
-      selectedFrameworks = await loadTrustFrameworks(selectedNetwork.boxId);
+      selectedFrameworks = await loadTrustFrameworks(selectedNetwork.id);
       return true;
     } catch (e: any) {
       toasts.error(e?.message || 'Failed to publish trust framework.');
@@ -202,7 +197,7 @@
       networks={filteredNetworks}
       loading={loading}
       searchQuery={searchQuery}
-      selectedBoxId={selectedNetwork?.boxId ?? null}
+      selectedBoxId={selectedNetwork?.id ?? null}
       on:search={(e) => searchQuery = e.detail}
       on:select={(e) => selectNetwork(e.detail)}
       on:create={() => { showCreateForm = true; selectedNetwork = null; }}

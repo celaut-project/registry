@@ -61,47 +61,75 @@ Celaut has **no** central service registry (by decentralized design).
 
 ## The Types / Entities (official schema)
 
-Each type is a **Type NFT (Digital Public Good)** from the reputation-system.
-The actual boxes are **Reputation Boxes** with a fixed structure:
+Each type is an **opinion type descriptor**, not a Type NFT. The descriptor files are
+in [`descriptors/opinion_types/`](./descriptors/opinion_types/). They are kept in this
+repository, because a node does not need to know them. The boxes
+are boxes of the reputation proof contract
+[`ergo-reputation-proof`](./descriptors/contracts/reputation/ergo-reputation-proof.descriptor):
 
-- **R4** = TokenId of the Type NFT
-- **R5** = Unique identifier
-- **R6** = `locked` (true/false)
-- **R7** = `blake2b256(ownerScript)`
-- **R8** = `polarization = true`
-- **R9** = JSON
+- **token 0** = the proof token; its amount in the box is the weight of the opinion
+- **R4** = the 32 bytes of the blake2b-256 digest of the **formal** of the opinion type.
+  No Type NFT, no data input, no minting per type.
+- **R5** = the object: the exact bytes that the formal of the type gives (below)
+- **R6** = `(locked, id)`, a pair of Booleans. `id = false`: R9 is the content
+  (mode inline). `id = true`: R9 is the blake2b-256 digest of the content (mode id);
+  the reader gets the content by that digest (a source-application FILE_SOURCE) and
+  uses it only if the digest matches. A box whose R6 is one Boolean (the old contract)
+  is skipped.
+- **R7** = the propositionBytes of the owner
+- **R8** = polarity (`true` = positive, `false` = negative, for example a dispute)
+- **R9** = the content, or its digest (mode id). At most 4096 bytes.
 
-### 1. Objective (`celaut:objective:v1`)
-**Type NFT** → R4 = `"celaut:objective:v1"`
-**Boxes**: R5 = `objective-tag`, R6 = `true`, R9 = `Objective`
+A box whose R5 is its own proof token id is a reserve box, not an opinion.
 
-> Note: the Objective Type NFT id is a placeholder until it is minted. Until then `load_objectives` returns an empty list. Set the minted id in `src/lib/registry/core.mjs` (`OBJECTIVE_TYPE_ID`); `src/lib/api.ts` re-exports it from there.
+**Ids, not box ids.** Anybody can recreate any box (also a locked one) through the
+public top-up path, and that changes its box id. So every reference is an id
+`<type>:<digest>` (rule 6.3 of nodo `contract/descriptors/REASON.md`; with
+blake2b-256, `<type>` is `0e5751c0…e3a8`):
 
-### 2. Benchmark (`celaut:benchmark:v1`)
-**Type NFT** → R4 = `"celaut:benchmark:v1"`
-**Boxes**: R5 = `objective_box_id`, R6 = `true`, R9 = `Benchmark`
+| Entity | R5 (object) | R9 (content) | Its id |
+|---|---|---|---|
+| Objective | id of the UTF-8 bytes of its formal | JSON `{domain, extends, formal, name, prose, source, tags}` | id of the formal (= R5) |
+| Benchmark | the objective id | JSON `{case_descriptors, description, name, objective, performance_metrics, source}` | id of the content |
+| Result | the benchmark id | JSON `{data, notes, service, source, timestamp}` | id of the content |
+| Coverage (objective-coverage) | the objective id | the service id text | — |
+| Runner (benchmark-runner) | the benchmark id | the service id text | — |
+| Strict definition | id of its member formal | JSON `{formal, kind, prose, tag}` | id of the formal (= R5) |
+| Trust framework | the strict definition id | JSON `{actions: [{access, name, trust}]}` | id of the content |
+| Service data | the service id text | a serialized `celaut.Service` fragment (protobuf) | — |
+| Service metadata | the service id text | JSON `{description, name, tags}` | — |
 
-### 3. Result (`celaut:result:v1`)
-**Type NFT** → R4 = `"celaut:result:v1"`
-**Boxes**: R5 = `benchmark_box_id`, R6 = `false` (updatable), R9 = `Result`
+The writer serializes JSON content exactly (members sorted by their bytes, no white
+space), so one content gives one id. The reader refuses a member two times, other
+members, and lone surrogate escapes, and reads a number as an exact decimal.
 
-### 4. Coverage (`celaut:coverage:v1`)
-**Type NFT** → R4 = `"celaut:coverage:v1"`
-**Boxes**: R5 = `objective_box_id`, R6 = `false`, R9 = `Coverage`
+Many publishers can publish on one objective (one formal): the reader groups the
+opinions by object and weighs them by amount and polarity. The registry locks the
+opinions that it writes, also results and coverages (an earlier version of this file
+said that results and coverages were updatable; the code always locked them).
 
-### 5. Service Data (`celaut:service-data:v1`)
-**Type NFT** → R4 = `"celaut:service-data:v1"`
-**Boxes**: R5 = `service_id`, R9 = **functional** fragment of the service specification: a JSON that may contain **`container`** (architecture, …), **`api`** and **`network`** with their respective fields — or a blake2b hash.
+| Type | Descriptor id (R4 is the part after the colon) |
+|---|---|
+| `objective` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:9accb0b8845507306308f561363ac836a4266be3c60e440400afe82f51298493` |
+| `objective-benchmark` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:f045df93cfe34230010589149e15bc5bce6dd97fd3887ca16f7f29cf08976fda` |
+| `benchmark-result` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:89a7ed0cf86328db79842b648be916558aafb52197399e5ecdd7c4136a7107ae` |
+| `objective-coverage` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:917bc9028e5743a91891d5180310ac733cf342a827c82a9bcb0123bbe9490816` |
+| `benchmark-runner` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:c5acc33f9792be7078f5cc474a3a494fdca117ad1cf1d2429ccceb4f93a680b7` |
+| `strict-definition` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:cbf6004ef3db087eee8aee66fe239a18e0ae33f61e32ea193c9bc17a5e288e6e` |
+| `dependency-trust-framework` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:bd76dfecc247e0062dc4347be1074ef4dccdd35b0e8f4d9175d62a9265da3d29` |
+| `service-data` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:2231cc49f0842416867d3acd97843f0390875bf222a7d6cfc81c67ad559541c1` |
+| `service-metadata` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:f72b88aa07ef61afd52c3ea4672b767501b990c9d7265e8054649a6b8efe0873` |
 
-### 6. Service Metadata (`celaut:service-metadata:v1`)
-**Type NFT** → R4 = `"celaut:service-metadata:v1"`
-**Boxes**: R5 = `service_id`, R9 = **arbitrary JSON** with descriptive metadata for the service (e.g. `name` / `description` / `tags`) — or a blake2b hash.
+The generated map `src/lib/registry/opinionTypes.generated.mjs` (from
+`node scripts/opinion-types.mjs`) is the single source of truth for these R4 values in
+this repo; `src/lib/registry/opinionTypes.test.mjs` recomputes them and compares the
+files with nodo. After a change in nodo: `node scripts/opinion-types.mjs --sync`.
 
-> **Service Data + Service Metadata** put *part* of a service's specification on-chain (indexed by `service_id` in R5) so that clients can display a service's api/network/architecture/name in the objectives UI **without downloading the full service**. They can be **published** from the app (a form on the service card) and the UI weighs competing assertions by their **reputation**.
->
-> **R9 mode (for both):**
-> - **inline** — R9 is the JSON directly on-chain (Data: `container`/`api`/`network`; Metadata: free-form JSON).
-> - **source** — R9 is a **blake2b256** hash of arbitrary content; the client looks that content up in `sources` (source-application). This mode is detected simply because the R9 payload is a hash string.
+> **Status.** The new contract is not accepted by the reputation-systems authors yet
+> (nodo `contract/TODO.md` section 4). The registry reads the new layout, and its
+> writes are off until `CELAUT_REPUTATION_WRITES=1` (testnet or a mock chain only).
+> Boxes of the old contract (Type NFTs) are not read: the old ErgoTree keeps their
+> tokens and ERG, so reputation starts again from zero.
 
 ---
 
@@ -145,23 +173,20 @@ The component auto-detects Nautilus and SAFEW and manages all reactive state.
 
 ## How to create and publish entities
 
-Publishing goes through the **`reputation-system`** library (there is no CLI — see "Interface surface" above). Full example with a connected wallet:
+Publishing goes through `src/lib/registry/core.mjs` (what goes on chain: the
+`build*Opinion` functions) and `src/lib/registry/proofTx.mjs` (the Fleet SDK
+transaction of the new contract). The web app and the MCP server use the same two
+modules. The `reputation-system` library still writes the old layout (Type NFT in R4,
+Boolean R6), so it is used only for its wallet signers until it is updated.
 
 ```typescript
-import { createReputationBox } from 'reputation-system';
-import { walletManager } from 'wallet-svelte-component';
+import { buildObjectiveOpinion } from '$lib/registry/core.mjs';
+import { parseReserveBox, publishOpinionWithSigner, nautilusSigner } from '$lib/registry/proofTx.mjs';
 
-// ... after connecting the wallet
-const objectiveProtoBytes = new Objective({ name: "Optimal XAU/BTC", ... }).serializeBinary();
-
-await createReputationBox({
-  typeId: objectiveTypeTokenId,
-  r5: "trading-xau-btc",
-  r6: true,
-  r7: ownerScriptHash,
-  r8: true,
-  r9: Buffer.from(objectiveProtoBytes)
-});
+const plan = buildObjectiveOpinion({ name: 'Optimal XAU/BTC', prose: '…', formal: 'objective=…' });
+// plan.r4 = digest of the objective formal, plan.object = UTF-8 of plan.id, plan.r9 = content
+const reserve = parseReserveBox(reserveBoxFromExplorer); // R5 = its proof token id
+await publishOpinionWithSigner(nautilusSigner, reserve, plan, 1);
 ```
 
 ---
@@ -169,11 +194,14 @@ await createReputationBox({
 ## Discovering objectives (agent read path)
 
 Agents read the registry through the MCP server. Only `load_objectives` takes no
-arguments — the other four tools need an `objectiveBoxId` or `benchmarkId` you can
-only obtain by listing objectives first. So discovery always starts the same way:
+arguments — the other tools need an `objectiveId` or `benchmarkId` (ids
+`<type>:<digest>`, not box ids) you can only obtain by listing objectives first. So
+discovery always starts the same way:
 
-1. **`load_objectives`** (no args) → pick a `boxId` from the returned objectives.
-2. **`load_objective_tree`** `{ objectiveBoxId }` → the whole tree (coverages, benchmarks, results) in one call.
+1. **`load_objectives`** (no args) → pick an `id` from the returned objectives.
+2. **`load_objective_tree`** `{ objectiveId }` → the whole tree (coverages, benchmarks, results) in one call.
+
+`describe_opinion_types` returns each type with its id, R4 and descriptor text.
 
 See [MCP.md](./MCP.md) for the full tool signatures and a worked example.
 
@@ -198,7 +226,7 @@ Any Service, Objective, Result, Benchmark or Coverage can have on-chain discussi
 
 ## UI flow
 
-1. **Home page** (single-page app; deep links use `?objective=<boxId>`) → Objectives gallery (ordered by reputation).
+1. **Home page** (single-page app; deep links use `?objective=<objective id>`) → Objectives gallery (ordered by reputation).
 2. Click an Objective → its coverages and benchmarks, and (with `applyObjectiveInheritance`, see [MCP.md](./MCP.md#extended-objectives)) those of the objectives it extends. The MCP server's `load_objective_tree` does the same.
 3. Shows a comparative table + full **Forum section**.
 4. AI agents consume the same data via the Celaut node.

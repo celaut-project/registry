@@ -1,5 +1,13 @@
 # Ergo Reputation System Library
 
+> **Note (registry).** This file documents the installed `reputation-system` library,
+> which writes the old contract layout (Type NFT in R4, Boolean R6, data input). The
+> registry now reads and writes the layout of the new reputation proof contract
+> (`descriptors/contracts/reputation/ergo-reputation-proof.descriptor`: R4 = digest of
+> the formal of the opinion type, R6 = `(locked, id)`), through
+> `src/lib/registry/core.mjs` and `src/lib/registry/proofTx.mjs`. From this library it
+> uses only the signers until the library is updated. See README.md.
+
 This library provides the core logic and functions for interacting with the Ergo Reputation System. It handles profile creation, opinion management, asset sacrifice, and data fetching from the blockchain.
 
 ## Core Types

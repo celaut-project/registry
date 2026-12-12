@@ -19,6 +19,7 @@ import type {
   TrustFrameworkCreationInput
 } from './types';
 import { applyObjectiveInheritance, getDemoObjectives } from './api';
+import { objectiveIdOf } from './registry/core.mjs';
 
 class MockDatabase implements DataProvider {
   private objectives: Objective[];
@@ -49,7 +50,7 @@ class MockDatabase implements DataProvider {
   }
 
   private findObjective(boxId: string): Objective | undefined {
-    return this.objectives.find((objective) => objective.boxId === boxId);
+    return this.objectives.find((objective) => objective.id === boxId);
   }
 
 
@@ -78,14 +79,14 @@ class MockDatabase implements DataProvider {
     // nothing to lazily fetch.
   }
 
-  async loadCoverages(objectiveBoxId: string): Promise<Coverage[]> {
-    const objective = applyObjectiveInheritance(this.clone(this.objectives)).find(s => s.boxId === objectiveBoxId);
+  async loadCoverages(objectiveId: string): Promise<Coverage[]> {
+    const objective = applyObjectiveInheritance(this.clone(this.objectives)).find(s => s.id === objectiveId);
     if (!objective) return [];
     return this.clone(objective.coverages);
   }
 
-  async loadBenchmarks(objectiveBoxId: string): Promise<Benchmark[]> {
-    const objective = applyObjectiveInheritance(this.clone(this.objectives)).find(s => s.boxId === objectiveBoxId);
+  async loadBenchmarks(objectiveId: string): Promise<Benchmark[]> {
+    const objective = applyObjectiveInheritance(this.clone(this.objectives)).find(s => s.id === objectiveId);
     if (!objective) return [];
     return this.clone(objective.benchmarks);
   }
@@ -111,6 +112,8 @@ class MockDatabase implements DataProvider {
     const boxId = this.createId('objective');
     const profileId = this.getProfileId(input.mainBox);
     const objective: Objective = {
+      // The id of an objective is the id of its formal (as on chain).
+      id: input.formal ? objectiveIdOf(input.formal) : boxId,
       boxId,
       profileId,
       name: input.name,
@@ -118,7 +121,7 @@ class MockDatabase implements DataProvider {
       formal: input.formal ?? '',
       tags: [...input.tags],
       domain: input.domain,
-      extendedObjectiveBoxIds: [...input.extendedObjectiveBoxIds],
+      extends: [...input.extends],
       coverages: [],
       benchmarks: [],
       resultCount: 0,
@@ -150,9 +153,9 @@ class MockDatabase implements DataProvider {
       return this.createTxId('coverage');
     }
 
-    const objective = this.findObjective(input.objectiveBoxId);
+    const objective = this.findObjective(input.objectiveId);
     if (!objective) {
-      throw new Error(`Objective ${input.objectiveBoxId} not found.`);
+      throw new Error(`Objective ${input.objectiveId} not found.`);
     }
 
     objective.coverages.push({
@@ -166,16 +169,16 @@ class MockDatabase implements DataProvider {
   }
 
   async createBenchmark(input: BenchmarkCreationInput): Promise<string> {
-    const objective = this.findObjective(input.objectiveBoxId);
+    const objective = this.findObjective(input.objectiveId);
     if (!objective) {
-      throw new Error(`Objective ${input.objectiveBoxId} not found.`);
+      throw new Error(`Objective ${input.objectiveId} not found.`);
     }
 
     const profileId = this.getProfileId(input.mainBox);
     objective.benchmarks.push({
       id: this.createId('bench'),
       profileId,
-      objectiveBoxId: input.objectiveBoxId,
+      objectiveId: input.objectiveId,
       name: input.name,
       description: input.description,
       caseDescriptors: [...(input.caseDescriptors ?? [])],

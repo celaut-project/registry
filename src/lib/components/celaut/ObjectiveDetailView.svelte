@@ -144,7 +144,7 @@
     <ShareModal
       bind:open={shareModalOpen}
       objectiveName={selectedObjective.name}
-      objectiveBoxId={selectedObjective.boxId}
+      objectiveId={selectedObjective.id}
       description={selectedObjective.prose}
     />
 
@@ -254,7 +254,7 @@
           <p class="submissions-empty">No other submissions for this objective yet.</p>
         {:else}
           <ul class="duplicate-notice-list">
-            {#each siblingObjectives as sibling (sibling.boxId)}
+            {#each siblingObjectives as sibling (sibling.id)}
               {@const sibRep = calculateObjectiveReputation(sibling).total}
               <li class="duplicate-notice-row">
                 <button type="button" class="duplicate-notice-item" on:click={() => selectObjective(sibling)}>
@@ -269,7 +269,7 @@
                     </svg>
                     {formatReputation(sibRep)}
                   </span>
-                  <span class="duplicate-notice-item-box">{formatSourceHash(sibling.boxId)}</span>
+                  <span class="duplicate-notice-item-box">{formatSourceHash(sibling.id)}</span>
                 </button>
                 <button
                   type="button"
@@ -296,8 +296,8 @@
       <!-- On-chain identifiers, folded into the main card (no separate box). -->
       <div class="detail-meta-row">
         <span class="detail-meta-item">
-          <span class="detail-meta-label">Box ID</span>
-          <code class="detail-meta-value">{selectedObjective.boxId}</code>
+          <span class="detail-meta-label">Objective ID</span>
+          <code class="detail-meta-value">{selectedObjective.id}</code>
         </span>
         {#if selectedObjective.sourceHash}
           <span class="detail-meta-item">
@@ -395,8 +395,8 @@
     <!-- Action buttons: Claim Coverage + Create Benchmark -->
     <div class="action-row">
       <ClaimCoverageButton
-        objectiveBoxId={selectedObjective.boxId}
-        on:created={() => refreshObjectives(selectedObjective?.boxId ?? null)}
+        objectiveId={selectedObjective.id}
+        on:created={() => refreshObjectives(selectedObjective?.id ?? null)}
       />
       <button
         class="create-benchmark-btn"
@@ -412,7 +412,7 @@
       <button
         class="open-discussion-link"
         type="button"
-        on:click={() => openForum(selectedObjective.boxId, `Objective: ${selectedObjective.name}`)}
+        on:click={() => openForum(selectedObjective.id, `Objective: ${selectedObjective.name}`)}
       >
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/>
@@ -577,7 +577,7 @@
         bind:selectedBenchmarkId
         objectiveName={selectedObjective.name}
         onAddSource={openFileSourceModal}
-        on:created={() => refreshObjectives(selectedObjective?.boxId ?? null)}
+        on:created={() => refreshObjectives(selectedObjective?.id ?? null)}
       />
     {/if}
 

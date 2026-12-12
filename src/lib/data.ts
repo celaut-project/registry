@@ -38,8 +38,8 @@ export async function hydrateObjective(objective: Objective): Promise<void> {
 }
 
 /** Load coverages for a given objective box ID. */
-export async function loadCoverages(objectiveBoxId: string): Promise<Coverage[]> {
-  return getProvider().loadCoverages(objectiveBoxId);
+export async function loadCoverages(objectiveId: string): Promise<Coverage[]> {
+  return getProvider().loadCoverages(objectiveId);
 }
 
 /** Load coverages that target a given benchmark ID. */
@@ -48,8 +48,8 @@ export async function loadBenchmarkCoverages(benchmarkId: string): Promise<Cover
 }
 
 /** Load benchmarks for a given objective box ID. */
-export async function loadBenchmarks(objectiveBoxId: string): Promise<Benchmark[]> {
-  return getProvider().loadBenchmarks(objectiveBoxId);
+export async function loadBenchmarks(objectiveId: string): Promise<Benchmark[]> {
+  return getProvider().loadBenchmarks(objectiveId);
 }
 
 /** Load results for a given benchmark ID. */

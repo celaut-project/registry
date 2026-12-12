@@ -7,7 +7,7 @@
    */
   import { createEventDispatcher } from 'svelte';
   import type { StrictDefinitionBox, TrustFrameworkBox } from '$lib/types';
-  import { isNetworkDefinition } from '$lib/strictDefinition';
+  import { isNetworkDefinition, networkSpecOf } from '$lib/strictDefinition';
   import {
     TrustLevel,
     AccessLevel,
@@ -44,13 +44,12 @@
   };
 
   // Action name → prose description, from the parent network definition.
-  $: actionDescriptions = isNetworkDefinition(network.content)
-    ? network.content.formal.actions
-    : ({} as Record<string, string>);
+  $: actionDescriptions = networkSpecOf(network.content)?.actions ?? ({} as Record<string, string>);
 
   function openForm() {
-    if (!isNetworkDefinition(network.content)) return;
-    tfActions = Object.keys(network.content.formal.actions).map(name => ({
+    const spec = networkSpecOf(network.content);
+    if (!spec) return;
+    tfActions = Object.keys(spec.actions).map(name => ({
       name,
       trust: TrustLevel.TrustMinimized,
       access: AccessLevel.VerifiableArtifact

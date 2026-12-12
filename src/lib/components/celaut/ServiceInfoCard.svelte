@@ -6,9 +6,9 @@
    * service info without downloading the whole service, weighting competing
    * assertions by their reputation.
    *
-   * When an opinion's R9 is a blake2b hash instead of an inline fragment (source
-   * mode), the fragment lives in `sources`; we hand the hash to the existing
-   * ServiceSourceCard so the user can find/download it.
+   * When an opinion is in mode id (R6.id = true), R9 is the blake2b-256 digest of
+   * the content; we hand the digest to the existing ServiceSourceCard so the user
+   * can find/download it.
    */
   import { onMount } from 'svelte';
   import { loadServiceData, loadServiceMetadata, formatServiceId } from '$lib/api';
@@ -36,8 +36,8 @@
   $: sourceHashes = Array.from(
     new Set(
       [...metadata, ...data]
-        .filter((e) => e.mode === 'source' && e.sourceHash)
-        .map((e) => e.sourceHash as string)
+        .filter((e) => e.mode === 'id' && e.contentDigest)
+        .map((e) => e.contentDigest as string)
     )
   );
 

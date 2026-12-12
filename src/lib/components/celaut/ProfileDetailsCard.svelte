@@ -183,8 +183,8 @@
   }
 
   /* ── Navigation ─────────────────────────────────────────────────────── */
-  function navigateToObjective(objectiveBoxId: string) {
-    dispatch('navigateObjective', objectiveBoxId);
+  function navigateToObjective(objectiveId: string) {
+    dispatch('navigateObjective', objectiveId);
   }
 
   function selectProfile(id: string) {
@@ -332,10 +332,10 @@
       {#if !collapsedObjectives}
         {#if profileContributions.submittedObjectives.length}
           <ul class="rp-list">
-            {#each profileContributions.submittedObjectives as s (s.boxId)}
+            {#each profileContributions.submittedObjectives as s (s.id)}
               <li>
-                <button class="rp-list-row rp-list-clickable" on:click={() => navigateToObjective(s.boxId)} title={s.name}>
-                  <span class="rp-list-primary">{s.name || shortId(s.boxId)}</span>
+                <button class="rp-list-row rp-list-clickable" on:click={() => navigateToObjective(s.id)} title={s.name}>
+                  <span class="rp-list-primary">{s.name || shortId(s.id)}</span>
                   <span class="rp-list-meta">{formatReputation(s.reputation ?? 0)}</span>
                 </button>
               </li>
@@ -360,7 +360,7 @@
           <ul class="rp-list">
             {#each profileContributions.benchmarks as { objective: s, benchmark: b } (b.id)}
               <li>
-                <button class="rp-list-row rp-list-clickable" on:click={() => navigateToObjective(s.boxId)} title={b.name}>
+                <button class="rp-list-row rp-list-clickable" on:click={() => navigateToObjective(s.id)} title={b.name}>
                   <span class="rp-list-primary">{b.name || shortId(b.id)}</span>
                   <span class="rp-list-context">on {s.name}</span>
                   <span class="rp-list-meta">{formatReputation(b.reputation ?? 0)}</span>
@@ -387,7 +387,7 @@
           <ul class="rp-list">
             {#each profileContributions.coverages as { objective: s, coverage: c } (c.boxId)}
               <li>
-                <button class="rp-list-row rp-list-clickable" on:click={() => navigateToObjective(s.boxId)} title={s.name}>
+                <button class="rp-list-row rp-list-clickable" on:click={() => navigateToObjective(s.id)} title={s.name}>
                   <span class="rp-list-primary">{s.name}</span>
                   <span class="rp-list-context">{shortId(c.serviceId || c.boxId)}</span>
                   <span class="rp-list-meta">{formatReputation(c.reputation ?? 0)}</span>
@@ -414,7 +414,7 @@
           <ul class="rp-list">
             {#each profileContributions.results as { objective: s, benchmark: b, result: r } (r.id)}
               <li>
-                <button class="rp-list-row rp-list-clickable" on:click={() => navigateToObjective(s.boxId)} title={b.name}>
+                <button class="rp-list-row rp-list-clickable" on:click={() => navigateToObjective(s.id)} title={b.name}>
                   <span class="rp-list-primary">{b.name}</span>
                   <span class="rp-list-context">{shortId(r.serviceId || r.id)}</span>
                   <span class="rp-list-meta">{formatReputation(r.reputation ?? 0)}</span>

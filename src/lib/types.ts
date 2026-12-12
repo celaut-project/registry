@@ -14,12 +14,30 @@
  *    by the `<Forum topic_id={...}>` component using the entity's own id.
  */
 
-/** An Objective represents a registered AI problem on-chain. */
-/*
-Type NFT definition:
-An objective declaration of a computational problem or target task. It acts as an abstract problem marker that isolates the structural definition of the problem itself, maintaining absolute independence from any specific execution logic, implementation strategies, communication interfaces, or application-layer protocols.
-*/
+/**
+ * An Objective represents a registered AI problem on-chain.
+ *
+ * Opinion type: descriptors/opinion_types/objective.descriptor. Its id is the id
+ * `<type>:<digest>` of the UTF-8 bytes of its formal (R5 of its opinions). Many
+ * publishers can publish on one objective; the reader groups them by id.
+ */
+/** How R9 holds the content: the content itself, or its blake2b-256 digest (R6.id). */
+export type OpinionMode = 'inline' | 'id';
+
+/** One opinion box (a box pointer, not an identity) that gives weight to an entity. */
+export interface OpinionRef {
+  boxId: string;
+  profileId: string;
+  amount: number;
+  positive: boolean;
+  locked: boolean;
+  mode: OpinionMode;
+}
+
 export interface Objective {
+  /** The objective id: the id of its formal. */
+  id: string;
+  /** The box of the opinion whose name and prose are shown (a pointer only). */
   boxId: string;
   profileId: string;
   name: string;
@@ -27,12 +45,17 @@ export interface Objective {
   formal: string;
   tags: string[];
   domain: string;
-  extendedObjectiveBoxIds: string[];
+  /** Objective ids that this objective extends. */
+  extends: string[];
   coverages: Coverage[];
   benchmarks: Benchmark[];
   resultCount: number;
   reputation?: number;
-  /** Blake2b256 hash of off-chain source file */
+  /** Net weight of the opinions on this objective (amount; negative opinions subtract). */
+  weight?: number;
+  opinions?: OpinionRef[];
+  mode?: OpinionMode;
+  /** Id `<type>:<digest>` of an off-chain source file (content.source). */
   sourceHash?: string;
   /**
    * Block height at which the objective box was created. Used to canonically order
@@ -56,19 +79,20 @@ export interface ObjectiveCreationInput {
   formal: string;
   tags: string[];
   domain: string;
-  extendedObjectiveBoxIds: string[];
-  /** Blake2b256 hash of off-chain source file */
+  /** Objective ids that this objective extends. */
+  extends: string[];
+  /** Id `<type>:<digest>` of an off-chain source file (content.source). */
   sourceHash?: string;
   /** Reputation token supply to mint when creating the objective profile. */
   tokenAmount?: number;
   mainBox?: unknown;
 }
 
-/** A Coverage links a service (AI agent) to an Objective it can address. */
-/*
-Type NFT definition:
-An explicit assertion declaring that a specific computational service is capable of addressing a designated computational problem. It establishes a referential linkage between a service identifier and a target abstract capability, serving as an unverified claim of functionality.
-*/
+/**
+ * A Coverage links a service to an Objective it solves (opinion type
+ * objective-coverage), or, with `benchmarkId`, to a Benchmark it runs (opinion type
+ * benchmark-runner). One per service: the opinions are grouped by service and weighed.
+ */
 export interface Coverage {
   boxId: string;
   profileId: string;
@@ -79,17 +103,21 @@ export interface Coverage {
    * benchmark's specification. Absent for plain objective-level coverages.
    */
   benchmarkId?: string;
-  /** Box id of the extended objective that owns this coverage, when it was inherited. */
+  /** Id of the extended objective that owns this coverage, when it was inherited. */
   inheritedFrom?: string;
+  /** True for a service found through a result (not a coverage opinion). */
+  indirect?: boolean;
+  weight?: number;
+  opinions?: OpinionRef[];
   reputation?: number;
 }
 
 /** Payload used to create a new Coverage opinion. */
 export interface CoverageCreationInput {
-  objectiveBoxId: string;
+  objectiveId: string;
   /**
-   * Target benchmark id. When provided, the coverage points at the benchmark
-   * (object pointer = benchmarkId) rather than the objective box.
+   * Target benchmark id. When provided, the opinion is a benchmark-runner opinion
+   * about the benchmark (R5 = benchmarkId) instead of an objective-coverage opinion.
    */
   benchmarkId?: string;
   serviceId?: string;
@@ -99,7 +127,8 @@ export interface CoverageCreationInput {
   mainBox?: unknown;
 }
 
-export interface Descriptor {
+/** One case axis of a benchmark: a name and a description. Not a celaut.Descriptor. */
+export interface CaseDescriptor {
   name: string;
   description: string;
 }
@@ -121,17 +150,16 @@ export interface CaseExecutionData {
  * A Benchmark defines the structure/criteria for how results
  * are evaluated for a given objective — metrics, units, pass thresholds.
  */
-/*
-Type NFT definition:
-A structured specification of an evaluation space designed to analyze computational solutions against a problem domain. It defines the structural parameters used to describe problem cases alongside the directional performance metrics used to quantify execution outcomes, constituting the blueprint of the performance tensor.
-*/
+/* Opinion type: descriptors/opinion_types/objective-benchmark.descriptor (R5 = the objective id). */
 export interface Benchmark {
+  /** The benchmark id: the id of its content. */
   id: string;
+  boxId?: string;
   profileId: string;
-  objectiveBoxId: string;
+  objectiveId: string;
   name: string;
   description: string;
-  caseDescriptors: Descriptor[];
+  caseDescriptors: CaseDescriptor[];
   performanceMetrics: PerformanceMetric[];
   results: Result[];
   /**
@@ -139,21 +167,24 @@ export interface Benchmark {
    * objective following this benchmark's spec. Loaded lazily; defaults to [].
    */
   coverages?: Coverage[];
-  /** Box id of the extended objective that owns this benchmark, when it was inherited. */
+  /** Id of the extended objective that owns this benchmark, when it was inherited. */
   inheritedFrom?: string;
   reputation?: number;
-  /** Blake2b256 hash of off-chain source file */
+  weight?: number;
+  opinions?: OpinionRef[];
+  mode?: OpinionMode;
+  /** Id `<type>:<digest>` of an off-chain source file (content.source). */
   sourceHash?: string;
 }
 
 /** Payload used to create a new Benchmark opinion. */
 export interface BenchmarkCreationInput {
-  objectiveBoxId: string;
+  objectiveId: string;
   name: string;
   description: string;
-  caseDescriptors: Descriptor[];
+  caseDescriptors: CaseDescriptor[];
   performanceMetrics: PerformanceMetric[];
-  /** Blake2b256 hash of off-chain source file */
+  /** Id `<type>:<digest>` of an off-chain source file (content.source). */
   sourceHash?: string;
   /** Reputation token amount to allocate to the opinion. */
   tokenAmount?: number;
@@ -164,12 +195,11 @@ export interface BenchmarkCreationInput {
  * A Result is an individual benchmark result submitted on-chain,
  * evaluating a service's performance against an Objective's Benchmark.
  */
-/*
-Type NFT definition:
-An empirical data payload recording the performance profile of a single computational service across an evaluation space. It populates the performance tensor by binding the service identity to a collection of specific problem cases and their corresponding quantitative execution metrics.
-*/
+/* Opinion type: descriptors/opinion_types/benchmark-result.descriptor (R5 = the benchmark id). */
 export interface Result {
+  /** The result id: the id of its content. */
   id: string;
+  boxId?: string;
   profileId: string;
   benchmarkId: string;
   serviceId: string;
@@ -177,7 +207,10 @@ export interface Result {
   notes: string;
   timestamp: number;
   reputation?: number;
-  /** Blake2b256 hash of off-chain source file */
+  weight?: number;
+  opinions?: OpinionRef[];
+  mode?: OpinionMode;
+  /** Id `<type>:<digest>` of an off-chain source file (content.source). */
   sourceHash?: string;
 }
 
@@ -188,7 +221,7 @@ export interface ResultCreationInput {
   data: CaseExecutionData[];
   notes: string;
   timestamp?: number;
-  /** Blake2b256 hash of off-chain source file */
+  /** Id `<type>:<digest>` of an off-chain source file (content.source). */
   sourceHash?: string;
   /** Reputation token amount to allocate to the opinion. */
   tokenAmount?: number;
@@ -201,16 +234,18 @@ export interface ResultCreationInput {
  * specification, keyed by service id (R5), so the UI can show basic info without
  * downloading the full service.
  *
- * Type NFT definitions:
- *  - `celaut:service-data:v1`     → the functional spec: architecture / api / network.
- *  - `celaut:service-metadata:v1` → descriptive metadata: name / description / tags / etc...
+ * Opinion types (descriptors/opinion_types/):
+ *  - service-data     → a serialized celaut.Service fragment (protobuf): schema, and
+ *                       optionally api, network, container architecture/init/resources/devices.
+ *  - service-metadata → {name, description, tags}, for a person.
+ * R5 is the ASCII bytes of the service id `<type>:<digest>`.
  *
- * R9 encoding is one of two modes (see `parseServiceInfoR9`):
- *  - `inline` — R9 is a JSON spec fragment carried directly on-chain.
- *  - `source` — R9 is a bare blake2b256 hash; the full fragment lives off-chain
- *    in `sources` and is resolved via the source-application registry.
+ * The mode is R6.id (no heuristic on the R9 bytes):
+ *  - `inline` — R9 is the content.
+ *  - `id`     — R9 is the blake2b-256 digest of the content; the content is got by
+ *    that digest (source-application FILE_SOURCE) and accepted only if it matches.
  */
-export type ServiceInfoMode = 'inline' | 'source';
+export type ServiceInfoMode = OpinionMode;
 
 /** One API slot of a service (a port + its transport/protocol stack). */
 export interface ServiceApiSlot {
@@ -221,19 +256,20 @@ export interface ServiceApiSlot {
 }
 
 /**
- * `celaut:service-data:v1` — the functional spec fragment. R9 is a JSON object
- * that may hold `container`, `api` and `network` (each with their own sub-fields),
- * or a blake2b hash (source mode). Fields are kept as-published; `architecture` is
- * derived from `container` for convenience/filtering.
+ * service-data — a serialized celaut.Service fragment. The registry has no protobuf
+ * reader yet: live data keeps the bytes in `contentHex`, and the decoded fields below
+ * are only filled by demo data.
  */
 export interface ServiceData {
   boxId: string;
   profileId: string;
   serviceId: string;
   mode: ServiceInfoMode;
-  /** Set in `source` mode: blake2b256 hash to resolve from sources. */
-  sourceHash?: string;
-  /** The full inline R9 object (empty in source mode). */
+  /** blake2b-256 of the content (R9 in mode id). */
+  contentDigest?: string;
+  /** The content bytes in base 16, when known. */
+  contentHex?: string;
+  /** Decoded fields (demo data only until a protobuf reader exists). */
   content?: Record<string, unknown>;
   /** celaut `container` block (architecture, filesystem, entrypoint, …). */
   container?: Record<string, unknown>;
@@ -246,19 +282,15 @@ export interface ServiceData {
   reputation?: number;
 }
 
-/**
- * `celaut:service-metadata:v1` — ARBITRARY descriptive JSON about a service (or a
- * blake2b hash in source mode). The whole object is kept in `content`, with a few
- * common fields surfaced when present.
- */
+/** service-metadata — {name, description, tags} about a service, for a person. */
 export interface ServiceMetadata {
   boxId: string;
   profileId: string;
   serviceId: string;
   mode: ServiceInfoMode;
-  /** Set in `source` mode: blake2b256 hash to resolve from sources. */
-  sourceHash?: string;
-  /** The full inline R9 object (empty in source mode). */
+  /** blake2b-256 of the content (R9 in mode id). */
+  contentDigest?: string;
+  /** The content; undefined in mode id until it is resolved. */
   content?: Record<string, unknown>;
   name?: string;
   description?: string;
@@ -269,49 +301,54 @@ export interface ServiceMetadata {
 import type { StrictDefinitionContent } from './strictDefinition';
 import type { ActionAssessment } from './trustFramework';
 
-/** On-chain Strict Definition box (Tag-Prose-Formal). */
+/** A Strict Definition (Tag-Prose-Formal). Its id is the id of its formal (R5). */
 export interface StrictDefinitionBox {
+  /** The definition id: the id of the UTF-8 bytes of content.formal. */
+  id: string;
   boxId: string;
   profileId: string;
   content: StrictDefinitionContent;
   reputation?: number;
 }
 
-/** On-chain Dependency Trust Framework box. */
+/** A Dependency Trust Framework opinion. */
 export interface TrustFrameworkBox {
   boxId: string;
   profileId: string;
-  /** R5: the Strict Definition box this framework assesses. */
-  strictDefinitionBoxId: string;
+  /** R5: the id of the network Strict Definition this framework assesses. */
+  definitionId: string;
   actions: ActionAssessment[];
   reputation?: number;
 }
 
-/** Input for publishing a Strict Definition box on-chain. */
+/** Input for publishing a Strict Definition: {kind, tag, prose, formal (a string)}. */
 export interface StrictDefinitionCreationInput {
-  content: string | Record<string, unknown>;
+  content: StrictDefinitionContent;
   tokenAmount?: number;
   mainBox?: unknown;
 }
 
 /** Input for publishing a Dependency Trust Framework box on-chain. */
 export interface TrustFrameworkCreationInput {
-  /** R5: the Strict Definition box this framework assesses. */
-  strictDefinitionBoxId: string;
-  content: string | Record<string, unknown>;
+  /** R5: the id of the network Strict Definition this framework assesses. */
+  definitionId: string;
+  /** The formal of the definition, to check that the names are its actions. */
+  networkFormal?: string;
+  content: { actions: ActionAssessment[] };
   tokenAmount?: number;
   mainBox?: unknown;
 }
 
 /** Payload used to create a Service Data / Service Metadata opinion. */
 export interface ServiceInfoCreationInput {
-  /** Service id (content hash) the info is about — becomes R5. */
+  /** Service id `<type>:<digest>` the info is about — its ASCII bytes are R5. */
   serviceId: string;
   /**
-   * R9 payload: either an inline spec fragment (object) or a blake2b256 hash
-   * string pointing at the content in `sources`.
+   * service-metadata: {name, description, tags}. service-data: `{ contentHex }`, the
+   * bytes of a serialized celaut.Service fragment. The mode (inline or id) is selected
+   * by the size of the box.
    */
-  content: Record<string, unknown> | string;
+  content: Record<string, unknown>;
   /** Reputation token amount to allocate to the opinion. */
   tokenAmount?: number;
   /** Optional main box used for live on-chain writes. */

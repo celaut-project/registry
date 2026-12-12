@@ -3,6 +3,7 @@ import { buildSearchIndex, searchObjectives } from './search';
 import type { Objective } from './types';
 
 const objective = (over: Partial<Objective> = {}): Objective => ({
+  id: over.id ?? over.boxId ?? 'box',
   boxId: over.boxId ?? 'box',
   profileId: 'p',
   name: 'Unnamed Objective',
@@ -10,7 +11,7 @@ const objective = (over: Partial<Objective> = {}): Objective => ({
   formal: '',
   tags: [],
   domain: '',
-  extendedObjectiveBoxIds: [],
+  extends: [],
   coverages: [],
   benchmarks: [],
   resultCount: 0,
@@ -55,7 +56,7 @@ describe('search', () => {
     // "boolean" is in the SAT objective's name, "cdcl" only in its prose — the old
     // substring filter could not satisfy both from a single field.
     const results = searchObjectives('boolean cdcl');
-    expect(results.map((s) => s.boxId)).toEqual(['sat']);
+    expect(results.map((s) => s.id)).toEqual(['sat']);
   });
 
   it('does not match when terms are satisfied by unrelated objectives only', () => {
@@ -65,12 +66,12 @@ describe('search', () => {
 
   it('matches a prefix of a word before it is fully typed', () => {
     const results = searchObjectives('satisfi');
-    expect(results.map((s) => s.boxId)).toContain('sat');
+    expect(results.map((s) => s.id)).toContain('sat');
   });
 
   it('tolerates a minor typo via MiniSearch fuzzy matching (tier 1)', () => {
     const results = searchObjectives('markdow summary');
-    expect(results.map((s) => s.boxId)).toContain('summarize');
+    expect(results.map((s) => s.id)).toContain('summarize');
   });
 
   it('falls back to Fuse.js when MiniSearch finds nothing', () => {
@@ -78,12 +79,12 @@ describe('search', () => {
     // token length) will not bridge this, but Fuse's whole-string approximate
     // match against "Ergo Address Validation" should.
     const results = searchObjectives('ergo adress validaton');
-    expect(results.map((s) => s.boxId)).toContain('ergo-addr');
+    expect(results.map((s) => s.id)).toContain('ergo-addr');
   });
 
   it('indexes each tag individually rather than as one joined string', () => {
     const results = searchObjectives('nlp');
-    expect(results.map((s) => s.boxId)).toEqual(['summarize']);
+    expect(results.map((s) => s.id)).toEqual(['summarize']);
   });
 
   it('rebuilds cleanly when the catalog changes', () => {

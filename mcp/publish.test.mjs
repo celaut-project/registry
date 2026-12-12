@@ -2,20 +2,18 @@
  * Tests for the MCP publish surface (mcp/publish.mjs).
  *
  * Nothing here touches the network or a real wallet: `fetch` is mocked, the
- * seed is the public BIP-39 test mnemonic, and `create_opinion_with_signer` is
- * mocked here. The real builder (create_opinion_with_signer + UnsignedSigner +
- * Fleet SDK) is exercised in mcp/publish.unsigned.test.mjs, with only `fetch`
- * mocked. No test uses mock-chain, and the real SeedSigner signing path is not
- * run end to end.
+ * seed is the public BIP-39 test mnemonic, and `publishOpinionWithSigner` (the
+ * Fleet adapter of src/lib/registry/proofTx.mjs) is mocked here. The real
+ * builder is run in mcp/publish.unsigned.test.mjs, with only `fetch` mocked.
  */
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 
-vi.mock('reputation-system/node', async (importOriginal) => {
+vi.mock('../src/lib/registry/proofTx.mjs', async (importOriginal) => {
   const actual = await importOriginal();
-  return { ...actual, create_opinion_with_signer: vi.fn() };
+  return { ...actual, publishOpinionWithSigner: vi.fn() };
 });
 
-import { create_opinion_with_signer } from 'reputation-system/node';
+import { publishOpinionWithSigner } from '../src/lib/registry/proofTx.mjs';
 import {
   makeSigner,
   signingMode,
@@ -24,51 +22,56 @@ import {
   createCoverage,
   createBenchmark,
   createResult,
+  createStrictDefinition,
+  createTrustFramework,
+  createOpinion,
   submitSignedTransaction
 } from './publish.mjs';
 import {
-  __setObjectiveTypeIdForTests,
-  COVERAGE_TYPE_ID,
-  BENCHMARK_TYPE_ID,
-  RESULT_TYPE_ID
+  OPINION_TYPES,
+  REPUTATION_ERGO_TREE,
+  HASH_TYPE,
+  objectiveIdOf
 } from '../src/lib/registry/core.mjs';
 
 const SEED = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 const ADDRESS = '9hY16vzHmmfyVBwKeFGHvb2bMFsG94A1u7To1QGtuQ1xHHEwYS3';
 const MAIN = 'a'.repeat(64);
-const OBJ_TYPE = 'e'.repeat(64);
+const TOKEN = 'b'.repeat(64);
+const SVC = `${HASH_TYPE}:${'1'.repeat(64)}`;
+const OBJ = objectiveIdOf('f=1');
+const BENCH = `${HASH_TYPE}:${'c'.repeat(64)}`;
+const text = (b) => new TextDecoder().decode(b);
 
-const explorerBox = () => {
-  const typeNftId = 'd'.repeat(64);
-  const token = 'b'.repeat(64);
-  return {
-    boxId: MAIN,
-    value: 1000000,
-    ergoTree: '0008cd02abcd',
-    creationHeight: 800000,
-    assets: [{ tokenId: token, amount: 1000 }],
-    additionalRegisters: {
-      R4: { serializedValue: '0e20' + typeNftId, renderedValue: typeNftId },
-      R5: { serializedValue: '0e20' + token, renderedValue: token },
-      R6: { serializedValue: '0400', renderedValue: 'false' },
-      R8: { serializedValue: '0401', renderedValue: 'true' }
-    },
-    index: 0,
-    transactionId: 'c'.repeat(64)
-  };
-};
+const reserveBox = (over = {}) => ({
+  boxId: MAIN,
+  value: 1000000,
+  ergoTree: REPUTATION_ERGO_TREE,
+  creationHeight: 800000,
+  assets: [{ tokenId: TOKEN, amount: 1000 }],
+  additionalRegisters: {
+    R4: { serializedValue: '0e20' + 'd'.repeat(64) },
+    R5: { serializedValue: '0e20' + TOKEN },
+    R6: { serializedValue: '550000' },
+    R7: { serializedValue: '0e0100' },
+    R8: { serializedValue: '0101' },
+    R9: { serializedValue: '0e00' }
+  },
+  index: 0,
+  transactionId: 'c'.repeat(64),
+  ...over
+});
 
 const savedEnv = { ...process.env };
 const originalFetch = globalThis.fetch;
 beforeEach(() => {
   delete process.env.WALLET_SEED;
   delete process.env.WALLET_ADDRESS;
-  create_opinion_with_signer.mockReset();
+  publishOpinionWithSigner.mockReset();
 });
 afterEach(() => {
   process.env = { ...savedEnv };
   globalThis.fetch = originalFetch;
-  __setObjectiveTypeIdForTests();
 });
 
 describe('signer selection', () => {
@@ -100,20 +103,32 @@ describe('signer selection', () => {
 });
 
 describe('fetchMainBox', () => {
-  it('shapes an explorer box into the RPBox create_opinion expects', async () => {
+  it('reads the reserve box of the new contract in EIP-12 shape', async () => {
     globalThis.fetch = vi.fn(async (url) => {
       expect(String(url)).to.contain(`/api/v1/boxes/${MAIN}`);
-      return { ok: true, json: async () => explorerBox() };
+      return { ok: true, json: async () => reserveBox() };
     });
     const mb = await fetchMainBox(MAIN);
-    expect(mb.type.tokenId).to.equal('d'.repeat(64));
-    expect(mb.token_id).to.equal('b'.repeat(64));
-    expect(mb.token_amount).to.equal(1000);
+    expect(mb.tokenId).to.equal(TOKEN);
     expect(mb.box.value).to.equal('1000000');
     expect(mb.box.assets[0].amount).to.equal('1000');
-    expect(mb.box.additionalRegisters.R4).to.equal('0e20' + 'd'.repeat(64));
-    expect(mb.is_locked).to.equal(false);
-    expect(mb.polarization).to.equal(true);
+    expect(mb.box.additionalRegisters.R6).to.equal('550000');
+  });
+
+  it('refuses a box of the old contract, a box with a Boolean R6, and a box that is not a reserve', async () => {
+    const answer = (box) => {
+      globalThis.fetch = vi.fn(async () => ({ ok: true, json: async () => box }));
+    };
+    answer(reserveBox({ ergoTree: '0008cd02abcd' }));
+    await expect(fetchMainBox(MAIN)).rejects.toThrow(/new reputation contract/);
+    const boolR6 = reserveBox();
+    boolR6.additionalRegisters.R6 = { serializedValue: '0100' };
+    answer(boolR6);
+    await expect(fetchMainBox(MAIN)).rejects.toThrow(/R6 pair/);
+    const notReserve = reserveBox();
+    notReserve.additionalRegisters.R5 = { serializedValue: '0e20' + 'f'.repeat(64) };
+    answer(notReserve);
+    await expect(fetchMainBox(MAIN)).rejects.toThrow(/not a reserve box/);
   });
 
   it('rejects a non-hex box id without hitting the network', async () => {
@@ -123,109 +138,132 @@ describe('fetchMainBox', () => {
   });
 });
 
-describe('the four uploads', () => {
+describe('the uploads', () => {
   const mockExplorer = () => {
-    globalThis.fetch = vi.fn(async () => ({ ok: true, json: async () => explorerBox() }));
+    globalThis.fetch = vi.fn(async () => ({ ok: true, json: async () => reserveBox() }));
   };
   const lastCall = () => {
-    const a = create_opinion_with_signer.mock.calls.at(-1);
-    return {
-      signer: a[0],
-      amount: a[2],
-      type: a[3],
-      pointer: a[4],
-      polarization: a[5],
-      content: a[6],
-      locked: a[7]
-    };
+    const a = publishOpinionWithSigner.mock.calls.at(-1);
+    return { signer: a[0], reserve: a[1], plan: a[2], amount: a[3] };
   };
 
   it('createObjective: external mode returns the unsigned tx and never signs/broadcasts', async () => {
-    __setObjectiveTypeIdForTests(OBJ_TYPE);
     mockExplorer();
-    create_opinion_with_signer.mockResolvedValue({ kind: 'unsigned', transaction: { inputs: [], outputs: [] } });
-    const out = await createObjective({ mainBoxId: MAIN, address: ADDRESS, name: 'N', prose: 'P', tags: ['t'] });
+    publishOpinionWithSigner.mockResolvedValue({ kind: 'unsigned', transaction: { inputs: [], outputs: [] } });
+    const out = await createObjective({ mainBoxId: MAIN, address: ADDRESS, name: 'N', prose: 'P', formal: 'f=1', tags: ['t'] });
     expect(out.submitted).to.equal(false);
     expect(out.mode).to.equal('external');
     expect(out.unsignedTransaction).to.deep.equal({ inputs: [], outputs: [] });
+    expect(out.published.id).to.equal(OBJ);
     const c = lastCall();
     expect(c.signer.constructor.name).to.equal('UnsignedSigner');
-    expect(c.type).to.equal(OBJ_TYPE);
-    expect(c.pointer).to.equal('');
-    expect(c.locked).to.equal(true);
-    expect(c.content).to.include({ name: 'N', prose: 'P', formal: '', domain: '' });
-    expect(c.content.tags).to.deep.equal(['t']);
-    expect(c.content.extended_objective_boxes).to.deep.equal([]);
+    expect(c.plan.r4).to.equal(OPINION_TYPES.objective.r4Hex);
+    expect(text(c.plan.object)).to.equal(OBJ);
+    expect(c.plan.locked).to.equal(true);
+    expect(c.plan.positive).to.equal(true);
+    expect(text(c.plan.content)).to.equal(
+      '{"domain":"","extends":[],"formal":"f=1","name":"N","prose":"P","source":null,"tags":["t"]}'
+    );
   });
 
   it('createObjective: internal mode uses the seed signer and reports the txId', async () => {
     process.env.WALLET_SEED = SEED;
-    __setObjectiveTypeIdForTests(OBJ_TYPE);
     mockExplorer();
-    create_opinion_with_signer.mockResolvedValue({ kind: 'submitted', txId: 'f'.repeat(64) });
-    const out = await createObjective({ mainBoxId: MAIN, name: 'N', prose: 'P' });
-    expect(out).to.deep.equal({ mode: 'internal', submitted: true, txId: 'f'.repeat(64) });
+    publishOpinionWithSigner.mockResolvedValue({ kind: 'submitted', txId: 'f'.repeat(64) });
+    const out = await createObjective({ mainBoxId: MAIN, name: 'N', prose: 'P', formal: 'f=1' });
+    expect(out.submitted).to.equal(true);
+    expect(out.txId).to.equal('f'.repeat(64));
     expect(lastCall().signer.constructor.name).to.equal('SeedSigner');
   });
 
-  it('createObjective refuses while the Objective Type NFT is a placeholder', async () => {
+  it('createObjective refuses an empty formal (its id is the id of the formal)', async () => {
     mockExplorer();
-    await expect(createObjective({ mainBoxId: MAIN, address: ADDRESS, name: 'N', prose: 'P' })).rejects.toThrow(
-      /placeholder/
-    );
-    expect(create_opinion_with_signer).not.toHaveBeenCalled();
+    await expect(createObjective({ mainBoxId: MAIN, address: ADDRESS, name: 'N', prose: 'P', formal: '' })).rejects.toThrow(/formal/);
+    expect(publishOpinionWithSigner).not.toHaveBeenCalled();
   });
 
-  it('createCoverage points at the objective, or at the benchmark when given', async () => {
+  it('createCoverage: objective-coverage, or benchmark-runner with a benchmark id', async () => {
     mockExplorer();
-    create_opinion_with_signer.mockResolvedValue({ kind: 'unsigned', transaction: {} });
-    await createCoverage({ mainBoxId: MAIN, address: ADDRESS, objectiveBoxId: 'o1', serviceId: 's1' });
+    publishOpinionWithSigner.mockResolvedValue({ kind: 'unsigned', transaction: {} });
+    await createCoverage({ mainBoxId: MAIN, address: ADDRESS, objectiveId: OBJ, serviceId: SVC });
     let c = lastCall();
-    expect(c.type).to.equal(COVERAGE_TYPE_ID);
-    expect(c.pointer).to.equal('o1');
-    expect(c.content).to.deep.equal({ objective_box_id: 'o1', benchmark_id: null, service_id: 's1' });
-    await createCoverage({ mainBoxId: MAIN, address: ADDRESS, objectiveBoxId: 'o1', benchmarkId: 'b1' });
+    expect(c.plan.r4).to.equal(OPINION_TYPES['objective-coverage'].r4Hex);
+    expect(text(c.plan.object)).to.equal(OBJ);
+    expect(text(c.plan.content)).to.equal(SVC);
+    await createCoverage({ mainBoxId: MAIN, address: ADDRESS, benchmarkId: BENCH, serviceId: SVC });
     c = lastCall();
-    expect(c.pointer).to.equal('b1');
-    expect(c.content.benchmark_id).to.equal('b1');
+    expect(c.plan.r4).to.equal(OPINION_TYPES['benchmark-runner'].r4Hex);
+    expect(text(c.plan.object)).to.equal(BENCH);
   });
 
-  it('createBenchmark writes snake_case higher_is_better', async () => {
+  it('createBenchmark writes the canonical content and its id', async () => {
     mockExplorer();
-    create_opinion_with_signer.mockResolvedValue({ kind: 'unsigned', transaction: {} });
-    await createBenchmark({
+    publishOpinionWithSigner.mockResolvedValue({ kind: 'unsigned', transaction: {} });
+    const out = await createBenchmark({
       mainBoxId: MAIN,
       address: ADDRESS,
-      objectiveBoxId: 'o1',
+      objectiveId: OBJ,
       name: 'B',
       caseDescriptors: [{ name: 'c', description: 'd' }],
-      performanceMetrics: [{ name: 'm', description: 'd', higherIsBetter: true }]
+      performanceMetrics: [{ name: 'm', description: 'd', higherIsBetter: false }]
     });
     const c = lastCall();
-    expect(c.type).to.equal(BENCHMARK_TYPE_ID);
-    expect(c.pointer).to.equal('o1');
-    expect(c.content.performance_metrics).to.deep.equal([{ name: 'm', description: 'd', higher_is_better: true }]);
-    expect(c.content.case_descriptors).to.deep.equal([{ name: 'c', description: 'd' }]);
+    expect(c.plan.r4).to.equal(OPINION_TYPES['objective-benchmark'].r4Hex);
+    expect(text(c.plan.object)).to.equal(OBJ);
+    const content = JSON.parse(text(c.plan.content));
+    expect(content.objective).to.equal(OBJ);
+    expect(content.performance_metrics).to.deep.equal([{ description: 'd', higher_is_better: false, name: 'm' }]);
+    expect(out.published.id).to.match(new RegExp(`^${HASH_TYPE}:`));
   });
 
-  it('createResult maps the tensor and points at the benchmark', async () => {
+  it('createResult maps the tensor and points at the benchmark id', async () => {
     mockExplorer();
-    create_opinion_with_signer.mockResolvedValue({ kind: 'unsigned', transaction: {} });
+    publishOpinionWithSigner.mockResolvedValue({ kind: 'unsigned', transaction: {} });
     await createResult({
       mainBoxId: MAIN,
       address: ADDRESS,
-      benchmarkId: 'b1',
-      serviceId: 's1',
+      benchmarkId: BENCH,
+      serviceId: SVC,
       data: [{ caseMeta: [1], metricsValues: [2, 3] }],
       timestamp: 42,
       tokenAmount: 5
     });
     const c = lastCall();
-    expect(c.type).to.equal(RESULT_TYPE_ID);
-    expect(c.pointer).to.equal('b1');
+    expect(c.plan.r4).to.equal(OPINION_TYPES['benchmark-result'].r4Hex);
+    expect(text(c.plan.object)).to.equal(BENCH);
     expect(c.amount).to.equal(5);
-    expect(c.content.data).to.deep.equal([{ case_meta: [1], metrics_values: [2, 3] }]);
-    expect(c.content).to.include({ benchmark_id: 'b1', service_id: 's1', timestamp: 42 });
+    expect(JSON.parse(text(c.plan.content))).to.deep.equal({
+      data: [{ case_meta: [1], metrics_values: [2, 3] }],
+      notes: '',
+      service: SVC,
+      source: null,
+      timestamp: 42
+    });
+  });
+
+  it('createStrictDefinition and createTrustFramework', async () => {
+    mockExplorer();
+    publishOpinionWithSigner.mockResolvedValue({ kind: 'unsigned', transaction: {} });
+    const formal = '{"actions":{"a":"A"},"peer_discovery":"static","protocol":"grpc"}';
+    const out = await createStrictDefinition({ mainBoxId: MAIN, address: ADDRESS, kind: 'network', tag: 'network:n', prose: 'p', formal });
+    expect(out.published.id).to.equal(objectiveIdOf(formal));
+    await createTrustFramework({
+      mainBoxId: MAIN,
+      address: ADDRESS,
+      definitionId: out.published.id,
+      networkFormal: formal,
+      actions: [{ name: 'a', trust: 1, access: 1 }]
+    });
+    expect(lastCall().plan.r4).to.equal(OPINION_TYPES['dependency-trust-framework'].r4Hex);
+  });
+
+  it('createOpinion is a dispute by default (positive false)', async () => {
+    mockExplorer();
+    publishOpinionWithSigner.mockResolvedValue({ kind: 'unsigned', transaction: {} });
+    await createOpinion({ mainBoxId: MAIN, address: ADDRESS, type: 'objective-coverage', object: OBJ, content: SVC });
+    const c = lastCall();
+    expect(c.plan.positive).to.equal(false);
+    expect(text(c.plan.content)).to.equal(SVC);
   });
 });
 

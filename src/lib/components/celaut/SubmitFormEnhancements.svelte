@@ -68,12 +68,12 @@
           <label class="related-item">
             <input
               type="checkbox"
-              checked={selectedRelated.includes(objective.boxId)}
-              on:change={() => toggleRelated(objective.boxId)}
+              checked={selectedRelated.includes(objective.id)}
+              on:change={() => toggleRelated(objective.id)}
               class="related-checkbox"
             />
             <span class="related-name">
-              {objective.name} — rep {objective.reputation ?? 0} — {objective.boxId.slice(0, 4)}
+              {objective.name} — rep {objective.reputation ?? 0} — {objective.id.slice(0, 4)}
             </span>
             {#if objective.domain}
               <span class="related-domain">{objective.domain}</span>

@@ -1,38 +1,41 @@
 /**
- * Strict Definition + Dependency-and-Trust-Framework Type NFTs.
+ * Strict Definition + Dependency-and-Trust-Framework opinion types.
  *
- * Two brand-free Type NFTs so a user only has to think about the *objective* they
+ * Two brand-free opinion types so a user only has to think about the *objective* they
  * want; everything under it (services, benchmarks, and the networks services
  * connect through) is pinned down formally — no logos, no marketing.
  *
- * Both are ordinary reputation-system objects and use the EXACT standard
- * opinion register schema — nothing custom:
+ * Both are opinions of the new reputation proof layout. Each type is a descriptor
+ * (descriptors/opinion_types/strict-definition.descriptor and
+ * dependency-trust-framework.descriptor):
  *
- *   R4  type_nft_id        (which Type NFT this box instantiates)
- *   R5  object_pointer     (the box this object points at; empty if none)
- *   R6  is_locked : Bool
- *   R7  proposition        (author ergoTree)
+ *   R4  the blake2b-256 digest of the formal of the opinion type (no Type NFT)
+ *   R5  the object bytes that the formal of the type gives
+ *   R6  (locked, id)
+ *   R7  proposition (author ergoTree)
  *   R8  polarization : Bool
- *   R9  raw_content : utf8 (JSON payload)
+ *   R9  the content (canonical JSON), or its digest in mode id
  *
  *  1. Strict Definition (Tag-Prose-Formal)
  *     ─────────────────────────────────────
  *     An improvable formalization of ANY concept — an objective, a benchmark space,
- *     or a network — as `tag` + human `prose` + machine-checkable `formal`.
- *     It is self-contained: it POINTS TO NOTHING (R5 empty). Its whole payload
- *     lives in R9.
+ *     or a network — as `tag` + human `prose` + a `formal` string. Its id is the id
+ *     of its formal, and R5 is that id.
  *
  *  2. Dependency and Trust Framework
  *     ──────────────────────────────
- *     A Sigmaverse-Quality-Standard KyA assessment OF a Strict Definition. It
- *     points at the Strict Definition via R5 (object_pointer) — the same slot a
- *     Benchmark uses to point at its Objective — and carries the per-action trust +
- *     access structure in R9. See https://ergoforum.org/t/sigmaverse-update/5222
+ *     A Sigmaverse-Quality-Standard KyA assessment OF a network Strict Definition.
+ *     R5 is the id of the definition (not a box id) and R9 is the per-action trust +
+ *     access structure {actions: [{access, name, trust}]}. The set of names is the set
+ *     of actions of the formal of the definition. See
+ *     https://ergoforum.org/t/sigmaverse-update/5222
  *
  * The two summary scores (Weakest Link, Average Risk) are NOT stored on-chain.
  * They are a pure function of the R9 structure and are computed OFF-CHAIN by
- * `computeFrameworkScores` below — anyone can recompute them from the box.
+ * `computeFrameworkScores` below — anyone can recompute them from the content.
  */
+
+import { canonicalJson } from './registry/core.mjs';
 
 /**
  * Trust Category — how an action's validity is secured.
@@ -107,13 +110,13 @@ export function computeFrameworkScores(actions: ActionAssessment[]): FrameworkSc
 }
 
 /**
- * Serialize the framework structure into the utf8 JSON string that goes in R9
- * (`raw_content`). `create_opinion` already JSON.stringifies objects, so passing
- * the `FrameworkContent` object directly works too — this is the explicit form.
+ * Serialize the framework structure into the text of its content (R9): canonical
+ * JSON {actions: [{access, name, trust}]}, members sorted, no white space.
  */
 export function encodeFrameworkR9(actions: ActionAssessment[]): string {
-  const content: FrameworkContent = { actions };
-  return JSON.stringify(content);
+  return new TextDecoder().decode(
+    canonicalJson({ actions: actions.map((a) => ({ access: a.access, name: a.name, trust: a.trust })) })
+  );
 }
 
 /** Parse a framework box's R9 `raw_content` back into its structure. */

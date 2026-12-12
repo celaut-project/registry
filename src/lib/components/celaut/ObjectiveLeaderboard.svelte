@@ -726,7 +726,7 @@
                   {/if}
                   <div class="bench-coverages-claim">
                     <ClaimCoverageButton
-                      objectiveBoxId={benchmark.objectiveBoxId}
+                      objectiveId={benchmark.objectiveId}
                       benchmarkId={benchmark.id}
                       label="Suggest Service"
                       size="compact"

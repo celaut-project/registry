@@ -8,11 +8,11 @@
   import { getMainReputationBox } from '$lib/reputationContext';
   import { portal } from '$lib/actions/portal';
 
-  export let objectiveBoxId: string = '';
+  export let objectiveId: string = '';
   /**
    * When set, the coverage targets a BENCHMARK instead of the objective directly:
    * the user suggests a service that tests the objective following this benchmark's
-   * specification. `objectiveBoxId` is still passed through as the parent objective.
+   * specification. `objectiveId` is still passed through as the parent objective.
    */
   export let benchmarkId: string = '';
   /** Button label — defaults differ slightly between objective and benchmark mode. */
@@ -44,7 +44,7 @@
       toasts.error('Connect wallet to claim coverage.');
       return;
     }
-    if (!benchmarkMode && !objectiveBoxId) {
+    if (!benchmarkMode && !objectiveId) {
       toasts.error('Select an objective first.');
       return;
     }
@@ -76,7 +76,7 @@
     submitting = true;
     try {
       const txId = await createCoverage({
-        objectiveBoxId,
+        objectiveId,
         benchmarkId: benchmarkMode ? benchmarkId : undefined,
         serviceId: trimmedServiceId,
         tokenAmount: 1,
@@ -142,7 +142,7 @@
         class="claim-service-input"
         type="text"
         bind:value={serviceId}
-        placeholder="Service id (hex)"
+        placeholder="Service id <type>:<digest>"
         disabled={submitting}
         spellcheck="false"
         autocomplete="off"

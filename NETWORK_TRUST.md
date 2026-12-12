@@ -26,6 +26,14 @@ is*, with three fields:
 A definition is **self-contained**: it points at nothing and carries its whole
 payload inline. Anyone can publish one, and anyone can publish a better one.
 
+On chain it is an opinion of the type `strict-definition`
+(`descriptors/opinion_types/strict-definition.descriptor`). Its formal is a string; for
+a network the registry writes it as canonical JSON
+`{"actions":{…},"peer_discovery":"…","protocol":"…"}` (members sorted, no white space).
+The **id of the definition** is the id of the UTF-8 bytes of that formal
+(`<type>:<blake2b-256 digest>`), and R5 holds that id. All references use this id,
+never a box id: a box id changes when the box is recreated.
+
 ## 2. Dependency & Trust Framework (the *how trustworthy*)
 
 A **Trust Framework** is a *Know-Your-Assumptions* (KyA) assessment **of** a
@@ -33,6 +41,11 @@ Network Definition. It points at the definition and scores **every declared
 action** on the **Sigmaverse Quality Standard**. Multiple frameworks can assess
 the same network — assessment is a permissionless, peer-reviewed act, not the
 network author's privilege.
+
+On chain it is an opinion of the type `dependency-trust-framework`: R5 is the id of the
+definition, and R9 is the canonical JSON `{"actions":[{"access":…,"name":…,"trust":…}]}`.
+The reader drops a framework whose action names are not exactly the actions of the
+formal of that definition.
 
 # The Scoring System
 

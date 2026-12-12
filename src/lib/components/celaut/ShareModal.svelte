@@ -21,7 +21,7 @@
 
   export let open = false;
   export let objectiveName = '';
-  export let objectiveBoxId = '';
+  export let objectiveId = '';
   export let description = '';
 
   const dispatch = createEventDispatcher<{ close: void }>();
@@ -33,8 +33,8 @@
   let copyTimeout: ReturnType<typeof setTimeout>;
   let isSharing = false;
 
-  $: shareConfig = { objectiveName, objectiveBoxId, description } satisfies ShareConfig;
-  $: previewUrl = objectiveBoxId ? getObjectiveUrl(objectiveBoxId) : '';
+  $: shareConfig = { objectiveName, objectiveId, description } satisfies ShareConfig;
+  $: previewUrl = objectiveId ? getObjectiveUrl(objectiveId) : '';
 
   // Reset transient state whenever the modal closes.
   $: if (!open) {
