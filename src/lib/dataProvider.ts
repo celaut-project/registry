@@ -14,7 +14,7 @@ import type {
   BenchmarkCreationInput,
   ResultCreationInput,
   ServiceInfoCreationInput,
-  StrictDefinitionCreationInput,
+  NetworkDefinitionCreationInput,
   TrustFrameworkCreationInput
 } from './types';
 
@@ -58,9 +58,9 @@ export interface DataProvider {
   /** Publish a Service Metadata opinion (descriptive info for a service). */
   createServiceMetadata(input: ServiceInfoCreationInput): Promise<string>;
 
-  /** Publish a Strict Definition (Tag-Prose-Formal) box on-chain. */
-  createStrictDefinition(input: StrictDefinitionCreationInput): Promise<string>;
+  /** Publish a network definition (formal, name, prose) box on-chain. */
+  createNetworkDefinition(input: NetworkDefinitionCreationInput): Promise<string>;
 
-  /** Publish a Dependency Trust Framework box pointing at a Strict Definition. */
+  /** Publish a Dependency Trust Framework box pointing at a network definition. */
   createTrustFramework(input: TrustFrameworkCreationInput): Promise<string>;
 }

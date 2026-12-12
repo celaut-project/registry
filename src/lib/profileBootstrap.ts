@@ -2,7 +2,7 @@
  * Profile bootstrap + simple reputation helpers (per Josemi 2026-06-10).
  *
  *  - When the wallet first connects, check whether the user already has a
- *    reputation profile via `fetchAllUserProfiles`. If none, prompt them to
+ *    reputation profile via `fetchAllUserProofs`. If none, prompt them to
  *    create one (a reserve box of the new contract, see createReserve; an optional ERG sacrifice can be added
  *    to boost the profile's reputation right away).
  *  - Reputation surface is intentionally simple in this iteration: it is the
@@ -16,7 +16,9 @@
  */
 
 import {
-  fetchAllUserProfiles,
+  PROOF_DESCRIPTION_TYPE_ID,
+  create_proof,
+  fetchAllUserProofs,
   sacrifice_assets,
   total_burned,
   update_opinion,
@@ -24,52 +26,45 @@ import {
   type RPBox,
   type OpinionType,
 } from 'reputation-system';
-import { buildReserveTransaction, nautilusSigner } from './registry/proofTx.mjs';
 
 /**
- * The R4 of a reserve box that the registry creates. The new contract needs an R4 on
- * every box, also on the reserve box (R5 = the proof token id). There is no Type NFT
- * any more. reputation-system (cffb976 and later) gives the type reputation-profile for
- * the reserve box (REPUTATION_PROFILE_TYPE_ID). Until the registry uses it, the registry
- * does not create proofs: null.
+ * The R4 of a reserve box that the registry creates. The contract needs an R4 on every box,
+ * also on the reserve box (R5 = the proof token id). It is the id of the type
+ * proof-description of reputation-system (`PROOF_DESCRIPTION_TYPE_ID`): the digest of its formal.
  */
-export const RESERVE_R4_HEX: string | null = null;
+export const RESERVE_R4_HEX: string = PROOF_DESCRIPTION_TYPE_ID;
 
 /**
  * Returns the user's existing profiles, if any. Pass the current explorer URI.
  *
- * reputation-system (cffb976 and later) reads the new contract: a profile of the old
- * contract is not read. The map of known opinion types is empty here, so the proofs
- * come without the names of their types.
+ * The map of known opinion types is empty here, so the proofs come without the names of
+ * their types.
  */
 export async function getUserProfiles(
   explorerUri: string,
   types?: string[],
 ): Promise<ReputationProof[]> {
-  return fetchAllUserProfiles(explorerUri, null, types, new Map<string, OpinionType>());
+  return fetchAllUserProofs(explorerUri, null, types, new Map<string, OpinionType>());
 }
 
-/** Mint a new proof in the new contract: one reserve box, R5 = the new token id. */
-async function createReserve(options: {
-  totalSupply?: number;
-  sacrificeErg?: bigint;
-  content?: object | string | null;
-}): Promise<string> {
-  if (!RESERVE_R4_HEX) {
-    throw new Error(
-      'Creating a reputation proof is blocked: the R4 of a registry reserve box is not decided (see RESERVE_R4_HEX).'
-    );
+/** Mint a new proof: one reserve box, R4 = `RESERVE_R4_HEX`, R5 = the new token id. */
+async function createReserve(
+  explorerUri: string,
+  options: {
+    totalSupply?: number;
+    sacrificeErg?: bigint;
+    content?: object | string | null;
   }
-  const content = options.content == null ? '' : typeof options.content === 'string' ? options.content : JSON.stringify(options.content);
-  const built = await buildReserveTransaction(nautilusSigner, {
-    totalSupply: options.totalSupply ?? 1,
-    r4Hex: RESERVE_R4_HEX,
-    content,
-    sacrificeErg: options.sacrificeErg ?? 0n,
-  });
-  const result = await nautilusSigner.finalize(built);
-  if (result.kind !== 'submitted' || !result.txId) throw new Error('Failed to create reputation profile.');
-  return result.txId;
+): Promise<string> {
+  const txId = await create_proof(
+    explorerUri,
+    options.totalSupply ?? 1,
+    RESERVE_R4_HEX,
+    options.content ?? null,
+    options.sacrificeErg ?? 0n
+  );
+  if (!txId) throw new Error('Failed to create the reputation proof.');
+  return txId;
 }
 
 /**
@@ -91,15 +86,14 @@ export async function ensureUserProfile(
   if (profiles.length > 0) {
     return { status: 'existing', profiles };
   }
-  return { status: 'created', txId: await createReserve(options) };
+  return { status: 'created', txId: await createReserve(explorerUri, options) };
 }
 
 /**
  * Sacrifice additional ERG against an existing profile box, increasing the
  * profile's reputation (= total burned against that profile_id).
  *
- * reputation-system (cffb976 and later) writes the new contract, which has the same
- * public top-up path (same tokens and registers, more ERG).
+
  */
 export async function boostProfileReputation(
   explorerUri: string,
@@ -126,16 +120,14 @@ export async function createAdditionalProfile(
     content?: object | string | null;
   } = {},
 ): Promise<string> {
-  void explorerUri;
-  return createReserve(options);
+  return createReserve(explorerUri, options);
 }
 
 /**
  * Rewrite the profile's self-defining R9 content (the "Profile Data" fields).
  *
- * reputation-system (cffb976 and later) writes the new contract. The R4 of the profile
- * box is the type reputation-profile of the library (REPUTATION_PROFILE_TYPE_ID).
- * The profile box is the self-pointing box; `update_opinion` recreates it with
+ * The R4 of the proof box is the type proof-description of the library
+ * (`PROOF_DESCRIPTION_TYPE_ID`). The proof box is the self-pointing box; `update_opinion` recreates it with
  * the new content blob. `content` is the full, already-merged object/string.
  *
  * Returns the tx id of the update.

@@ -15,7 +15,7 @@ import type {
   BenchmarkCreationInput,
   ResultCreationInput,
   ServiceInfoCreationInput,
-  StrictDefinitionCreationInput,
+  NetworkDefinitionCreationInput,
   TrustFrameworkCreationInput
 } from './types';
 import { applyObjectiveInheritance, getDemoObjectives } from './api';
@@ -230,8 +230,8 @@ class MockDatabase implements DataProvider {
     return this.createTxId('service-metadata');
   }
 
-  async createStrictDefinition(_input: StrictDefinitionCreationInput): Promise<string> {
-    return this.createTxId('strict-definition');
+  async createNetworkDefinition(_input: NetworkDefinitionCreationInput): Promise<string> {
+    return this.createTxId('network-definition');
   }
 
   async createTrustFramework(_input: TrustFrameworkCreationInput): Promise<string> {

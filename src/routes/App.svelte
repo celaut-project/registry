@@ -40,7 +40,7 @@
 
   // ── API & Types ────────────────────────────────────────────────────────────
   import { formatServiceId, formatSourceHash, EXPLORER_API } from "$lib/api";
-  import { fetchProfileById, type ReputationProof } from "reputation-system";
+  import { fetchProofById, type ReputationProof } from "reputation-system";
   import { loadObjectives as loadObjectivesFromData, hydrateObjective as hydrateObjectiveFromData } from "$lib/data";
   import { createObjective, createBenchmark as createBenchmarkEntity } from "$lib/data";
   import type { Objective, Coverage, Benchmark, Result } from "$lib/types";
@@ -991,14 +991,15 @@
       return;
     }
     const cleanedMetrics = benchmarkMetrics
-      .map((m) => ({ name: m.name.trim(), description: m.description.trim(), higherIsBetter: !!m.higherIsBetter }))
+      // The form has no unit input yet: the writer refuses an empty unit.
+      .map((m) => ({ name: m.name.trim(), description: m.description.trim(), unit: ((m as { unit?: string }).unit ?? '').trim(), higherIsBetter: !!m.higherIsBetter }))
       .filter((m) => m.name);
     if (cleanedMetrics.length === 0) {
       toasts.error("At least one performance metric is required.");
       return;
     }
     const cleanedDescriptors = benchmarkDescriptors
-      .map((d) => ({ name: d.name.trim(), description: d.description.trim() }))
+      .map((d) => ({ name: d.name.trim(), description: d.description.trim(), unit: ((d as { unit?: string }).unit ?? '').trim() }))
       .filter((d) => d.name);
     if (!requireProfileForWrite()) {
       return;
@@ -1259,7 +1260,7 @@
   }
 
   // ── Viewed-profile reputation proof ────────────────────────────────────────
-  // Clicking a profile opens the SAME reputation-profile card the connected
+  // Clicking a profile opens the SAME proof card the connected
   // user sees for their own profile, but read-only when it isn't theirs. We
   // need that profile's on-chain ReputationProof to render the card; the user's
   // own proof is already in the store, so reuse it when ids match and otherwise
@@ -1289,7 +1290,7 @@
     viewedProfileLoading = true;
     viewedProfileProof = null;
     try {
-      const proof = await fetchProfileById(EXPLORER_API, pid);
+      const proof = await fetchProofById(EXPLORER_API, pid);
       // Guard against a stale response if the user navigated on in the meantime.
       if (pid === $viewedProfileId) viewedProfileProof = proof ?? null;
     } catch {
@@ -1450,7 +1451,7 @@
           </div>
         </div>
 
-        <!-- Same reputation-profile card the connected user sees, but read-only
+        <!-- Same proof card the connected user sees, but read-only
              unless this is the user's own profile. Passing the full `objectives`
              list lets the card self-compute the same contributions (objectives,
              benchmarks, services, results) it shows for the own profile. -->

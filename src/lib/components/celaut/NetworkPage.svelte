@@ -13,20 +13,21 @@
   import { getMainReputationBox } from '$lib/reputationContext';
   import { demoMode } from '$lib/config';
   import {
-    loadStrictDefinitions,
+    loadNetworkDefinitions,
     loadTrustFrameworks
   } from '$lib/api';
-  import { createStrictDefinition, createTrustFramework } from '$lib/data';
+  import { createNetworkDefinition, createTrustFramework } from '$lib/data';
   import {
     makeNetworkDefinition,
+    networkFormalOf,
     isNetworkDefinition
-  } from '$lib/strictDefinition';
+  } from '$lib/networkDefinition';
   import {
     TrustLevel,
     AccessLevel,
     computeFrameworkScores
   } from '$lib/trustFramework';
-  import type { StrictDefinitionBox, TrustFrameworkBox } from '$lib/types';
+  import type { NetworkDefinitionBox, TrustFrameworkBox } from '$lib/types';
   import { networkPageReturn, viewedNetworkId } from '$lib/stores';
   import BackButton from './BackButton.svelte';
   import InfoTip from './InfoTip.svelte';
@@ -40,10 +41,10 @@
   const dispatch = createEventDispatcher<{ back: void }>();
 
   // ── Page state ──────────────────────────────────────────────────────────────
-  let networks: StrictDefinitionBox[] = [];
+  let networks: NetworkDefinitionBox[] = [];
   let loading = false;
   let searchQuery = '';
-  let selectedNetwork: StrictDefinitionBox | null = null;
+  let selectedNetwork: NetworkDefinitionBox | null = null;
   let selectedFrameworks: TrustFrameworkBox[] = [];
   let loadingFrameworks = false;
   let showCreateForm = false;
@@ -64,7 +65,7 @@
   async function loadNetworks() {
     loading = true;
     try {
-      const all = await loadStrictDefinitions();
+      const all = await loadNetworkDefinitions();
       networks = all.filter(d => isNetworkDefinition(d.content));
     } catch {
       networks = [];
@@ -74,7 +75,7 @@
     }
   }
 
-  async function selectNetwork(def: StrictDefinitionBox) {
+  async function selectNetwork(def: NetworkDefinitionBox) {
     selectedNetwork = def;
     viewedNetworkId.set(def.id);
     showCreateForm = false;
@@ -121,7 +122,7 @@
         peerDiscovery: formData.peerDiscovery,
         actions: formData.actions
       });
-      await createStrictDefinition({ content: def, tokenAmount: 1, mainBox: currentMainBox() });
+      await createNetworkDefinition({ content: def, tokenAmount: 1, mainBox: currentMainBox() });
       toasts.success($demoMode ? 'Network definition created (demo mode).' : 'Network definition published on-chain.');
       showCreateForm = false;
       await loadNetworks();
@@ -139,8 +140,8 @@
     }
     try {
       await createTrustFramework({
-        definitionId: selectedNetwork.id,
-        networkFormal: selectedNetwork.content.formal,
+        networkId: selectedNetwork.id,
+        networkFormal: networkFormalOf(selectedNetwork.content.formal),
         content: { actions: actions.map(a => ({ name: a.name, trust: a.trust, access: a.access })) },
         tokenAmount: 1,
         mainBox: currentMainBox()
@@ -166,7 +167,7 @@
 
   $: filteredNetworks = searchQuery
     ? networks.filter(n =>
-        (n.content.tag || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+        (n.content.name || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
         (n.content.prose || '').toLowerCase().includes(searchQuery.toLowerCase())
       )
     : networks;

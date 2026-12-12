@@ -365,10 +365,10 @@
             <RunServiceButton serviceId={recommendedService.coverage.serviceId} large={true} label="Run" />
           {/if}
           {#await recommendedDownloadPromise(recommendedService.coverage.serviceId) then dl}
-            {#if dl?.source?.urlLink}
+            {#if dl?.source?.link}
               <a
                 class="best-service-download"
-                href={dl.source.urlLink}
+                href={dl.source.link}
                 target="_blank"
                 rel="noopener noreferrer"
               >

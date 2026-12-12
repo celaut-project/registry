@@ -14,7 +14,7 @@
   import { onMount, createEventDispatcher } from 'svelte';
   import { toasts } from './toastStore';
   import { createServiceData, createServiceMetadata } from '$lib/data';
-  import { loadStrictDefinitions } from '$lib/api';
+  import { loadNetworkDefinitions } from '$lib/api';
   import { demoMode } from '$lib/config';
   import { reputation_proof } from '$lib/common/store';
   import { getMainReputationBox } from '$lib/reputationContext';
@@ -25,8 +25,8 @@
     type ServiceDataFormState
   } from '$lib/stores';
   import ExplorerLink from './ExplorerLink.svelte';
-  import type { StrictDefinitionBox } from '$lib/types';
-  import { isNetworkDefinition } from '$lib/strictDefinition';
+  import type { NetworkDefinitionBox } from '$lib/types';
+  import { isNetworkDefinition } from '$lib/networkDefinition';
 
   export let serviceId = '';
   /** When true, the form can read/write the serviceDataFormState store for cross-page preservation. */
@@ -42,8 +42,8 @@
     { port: '', transport: ['tcp'], protocol: ['http'] }
   ];
   type NetworkItem =
-    | { type: 'inline'; tags: string; resolvedDef?: StrictDefinitionBox | null }
-    | { type: 'ref'; boxId: string; resolvedDef?: StrictDefinitionBox | null; resolving?: boolean };
+    | { type: 'inline'; tags: string; resolvedDef?: NetworkDefinitionBox | null }
+    | { type: 'ref'; boxId: string; resolvedDef?: NetworkDefinitionBox | null; resolving?: boolean };
   let networkItems: NetworkItem[] = [];
   // Metadata form
   let metadataJson = `{
@@ -61,7 +61,7 @@
   let error: string | null = null;
 
   // Network definition selector state
-  let availableNetworks: StrictDefinitionBox[] = [];
+  let availableNetworks: NetworkDefinitionBox[] = [];
   let networkSearchQuery = '';
   let showNetworkSelector = false;
   let selectedNetworkItemIdx: number | null = null;
@@ -214,8 +214,8 @@
     item.resolving = true;
     networkItems = [...networkItems];
     try {
-      const { loadStrictDefinition } = await import('$lib/api');
-      const def = await loadStrictDefinition(item.boxId.trim());
+      const { loadNetworkDefinition } = await import('$lib/api');
+      const def = await loadNetworkDefinition(item.boxId.trim());
       item.resolvedDef = def;
     } catch {
       item.resolvedDef = null;
@@ -231,7 +231,7 @@
     if (availableNetworks.length === 0) {
       loadingNetworks = true;
       try {
-        const all = await loadStrictDefinitions();
+        const all = await loadNetworkDefinitions();
         availableNetworks = all.filter(d => isNetworkDefinition(d.content));
       } catch {
         availableNetworks = [];
@@ -241,7 +241,7 @@
     }
   }
 
-  function selectNetwork(def: StrictDefinitionBox) {
+  function selectNetwork(def: NetworkDefinitionBox) {
     if (selectedNetworkItemIdx === null) return;
     // A ref item holds the id of the strict definition (the id of its formal), not a box id.
     networkItems[selectedNetworkItemIdx] = { type: 'ref', boxId: def.id, resolvedDef: def };
@@ -252,9 +252,9 @@
 
   $: filteredNetworks = networkSearchQuery
     ? availableNetworks.filter(d =>
-        (d.content.tag || '').toLowerCase().includes(networkSearchQuery.toLowerCase()) ||
+        (d.content.name || '').toLowerCase().includes(networkSearchQuery.toLowerCase()) ||
         (d.content.prose || '').toLowerCase().includes(networkSearchQuery.toLowerCase()) ||
-        JSON.stringify((d.content.formal as any)?.actions ?? []).toLowerCase().includes(networkSearchQuery.toLowerCase())
+        JSON.stringify(d.content.formal.actions).toLowerCase().includes(networkSearchQuery.toLowerCase())
       )
     : availableNetworks;
 
@@ -346,7 +346,7 @@
                 <span class="sif-net-status">Resolving…</span>
               {:else if item.resolvedDef}
                 <span class="sif-net-status sif-net-ok" title={item.resolvedDef.content.prose}>
-                  ✓ {item.resolvedDef.content.tag}
+                  ✓ {item.resolvedDef.content.name}
                 </span>
                 <ExplorerLink boxId={item.resolvedDef.boxId} liveTooltip="View network definition box" />
               {:else if item.boxId && !item.resolving}
@@ -399,7 +399,7 @@
         {:else}
           {#each filteredNetworks as def}
             <button type="button" class="sif-net-option" on:click={() => selectNetwork(def)}>
-              <span class="sif-net-option-tag">{def.content.tag}</span>
+              <span class="sif-net-option-tag">{def.content.name}</span>
               <span class="sif-net-option-prose">{def.content.prose?.slice(0, 80)}{(def.content.prose?.length ?? 0) > 80 ? '…' : ''}</span>
               <code class="sif-net-option-id">{def.id.slice(65, 73)}…</code>
             </button>

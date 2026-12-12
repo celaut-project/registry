@@ -14,7 +14,8 @@ import type {
   BenchmarkCreationInput,
   ResultCreationInput,
   ServiceInfoCreationInput,
-  StrictDefinitionCreationInput,
+  ContentSourceOffer,
+  NetworkDefinitionCreationInput,
   TrustFrameworkCreationInput
 } from './types';
 import { loadObjectives as apiLoadObjectives, loadCoverages as apiLoadCoverages, loadBenchmarkCoverages as apiLoadBenchmarkCoverages, loadBenchmarks as apiLoadBenchmarks, loadResults as apiLoadResults } from './api';
@@ -26,23 +27,25 @@ import {
   buildResultOpinion,
   buildServiceDataOpinion,
   buildServiceMetadataOpinion,
-  buildStrictDefinitionOpinion,
+  buildNetworkDefinitionOpinion,
   buildTrustFrameworkOpinion
 } from './registry/core.mjs';
-import { parseReserveBox, publishOpinionWithSigner, nautilusSigner } from './registry/proofTx.mjs';
+import { parseReserveBox, publishOpinionWithSigner, NautilusSigner } from './registry/opinionTx.mjs';
+import { EXPLORER_API } from './api';
+import { offerFileSource, writeStore } from './contentStore';
 
 /**
- * Opinions are written in the layout of the new reputation proof contract (R4 = the
- * digest of the formal of the type, R5 = the exact object bytes, R6 = (locked, id),
- * no data input) by src/lib/registry/proofTx.mjs. The reputation-system library still
- * writes the old layout, so it is not used to write. Writes are off until the new
- * script is accepted (see proofTx.mjs).
+ * Opinions are written by `create_opinion` of reputation-system (see
+ * src/lib/registry/opinionTx.mjs): R4 = the digest of the formal of the type, R5 = the
+ * object bytes, R6 = (locked, id), no data input. A benchmark and a result are always in
+ * mode id. An objective, a network definition and the other contents are in mode id when
+ * they have more than 2048 bytes. In mode id the publisher can give a link: after the
+ * opinion, the registry publishes a file-source of the content with it (source-application).
  *
- * The boxes are locked: a locked box keeps its object, content and polarity. The
- * identity of an entity is its content or formal id, not a box id, so a top-up of a
+ * The boxes are not locked: a publisher can change the content of its own opinion. The identity of an entity is its content or formal id, not a box id, so a top-up of a
  * box (which changes the box id) does not break a reference.
  */
-const LOCKED = true;
+const LOCKED = false;
 
 /** The reserve box of the proof that pays the opinion (an RPBox, or a raw box). */
 function getReserve(inputMainBox: unknown, entityName: string) {
@@ -56,11 +59,28 @@ function getReserve(inputMainBox: unknown, entityName: string) {
   return parseReserveBox(raw);
 }
 
-async function publish(plan: any, tokenAmount: number | undefined, mainBox: unknown, entityName: string, code: string): Promise<string> {
+async function publish(
+  plan: any,
+  tokenAmount: number | undefined,
+  mainBox: unknown,
+  entityName: string,
+  code: string,
+  contentSource?: ContentSourceOffer
+): Promise<string> {
   const reserve = getReserve(mainBox, entityName);
-  const result = await publishOpinionWithSigner(nautilusSigner, reserve, plan, tokenAmount ?? 1);
+  const result = await publishOpinionWithSigner(new NautilusSigner(), EXPLORER_API, reserve, plan, tokenAmount ?? 1, {
+    contentStore: writeStore
+  });
   if (result?.kind !== 'submitted' || !result.txId) {
     throw new ApiError(`Failed to create ${entityName} on-chain.`, code);
+  }
+  if (contentSource && plan.mode === 'id') {
+    try {
+      await offerFileSource(plan.content, contentSource, EXPLORER_API);
+    } catch (e) {
+      // The opinion is published. Only the offer of the file-source failed.
+      console.warn(`The ${entityName} is published, but its file-source is not:`, e);
+    }
   }
   return result.txId;
 }
@@ -135,7 +155,7 @@ class ErgoDataProvider implements DataProvider {
   }
 
   async createObjective(input: ObjectiveCreationInput): Promise<string> {
-    return publish(buildObjectiveOpinion({ ...input, source: input.sourceHash }, opts), input.tokenAmount, input.mainBox, 'objective', 'CREATE_OBJECTIVE_FAILED');
+    return publish(buildObjectiveOpinion({ ...input, source: input.sourceHash }, opts), input.tokenAmount, input.mainBox, 'objective', 'CREATE_OBJECTIVE_FAILED', input.contentSource);
   }
 
   async createCoverage(input: CoverageCreationInput): Promise<string> {
@@ -143,37 +163,41 @@ class ErgoDataProvider implements DataProvider {
   }
 
   async createBenchmark(input: BenchmarkCreationInput): Promise<string> {
-    return publish(buildBenchmarkOpinion({ ...input, source: input.sourceHash }, opts), input.tokenAmount, input.mainBox, 'benchmark', 'CREATE_BENCHMARK_FAILED');
+    return publish(buildBenchmarkOpinion({ ...input, source: input.sourceHash }, opts), input.tokenAmount, input.mainBox, 'benchmark', 'CREATE_BENCHMARK_FAILED', input.contentSource);
   }
 
   async createResult(input: ResultCreationInput): Promise<string> {
-    return publish(buildResultOpinion({ ...input, source: input.sourceHash }, opts), input.tokenAmount, input.mainBox, 'result', 'CREATE_RESULT_FAILED');
+    return publish(buildResultOpinion({ ...input, source: input.sourceHash }, opts), input.tokenAmount, input.mainBox, 'result', 'CREATE_RESULT_FAILED', input.contentSource);
   }
 
   async createServiceData(input: ServiceInfoCreationInput): Promise<string> {
     // The content is the bytes of a serialized celaut.Service fragment: `{ contentHex }`.
     const plan = buildServiceDataOpinion({ serviceId: input.serviceId, contentHex: String(input.content?.contentHex ?? '') }, opts);
-    return publish(plan, input.tokenAmount, input.mainBox, 'service data', 'CREATE_SERVICE_DATA_FAILED');
+    return publish(plan, input.tokenAmount, input.mainBox, 'service data', 'CREATE_SERVICE_DATA_FAILED', input.contentSource);
   }
 
   async createServiceMetadata(input: ServiceInfoCreationInput): Promise<string> {
     const plan = buildServiceMetadataOpinion({ serviceId: input.serviceId, content: input.content }, opts);
-    return publish(plan, input.tokenAmount, input.mainBox, 'service metadata', 'CREATE_SERVICE_METADATA_FAILED');
+    return publish(plan, input.tokenAmount, input.mainBox, 'service metadata', 'CREATE_SERVICE_METADATA_FAILED', input.contentSource);
   }
 
-  async createStrictDefinition(input: StrictDefinitionCreationInput): Promise<string> {
-    // R5 = the id of the formal of the definition.
-    const plan = buildStrictDefinitionOpinion({ content: input.content }, opts);
-    return publish(plan, input.tokenAmount, input.mainBox, 'strict definition', 'CREATE_STRICT_DEFINITION_FAILED');
+  async createNetworkDefinition(input: NetworkDefinitionCreationInput): Promise<string> {
+    // R5 = the digest of the canonical bytes of the formal of the network.
+    const { name, prose, formal } = input.content;
+    const plan = buildNetworkDefinitionOpinion(
+      { name, prose, formal: { actions: formal.actions, peer_discovery: formal.peerDiscovery, protocol: formal.protocol } },
+      opts
+    );
+    return publish(plan, input.tokenAmount, input.mainBox, 'network definition', 'CREATE_NETWORK_DEFINITION_FAILED', input.contentSource);
   }
 
   async createTrustFramework(input: TrustFrameworkCreationInput): Promise<string> {
-    // R5 = the id of the network strict definition.
+    // R5 = the id of the network definition.
     const plan = buildTrustFrameworkOpinion(
-      { definitionId: input.definitionId, networkFormal: input.networkFormal, actions: input.content.actions },
+      { networkId: input.networkId, networkFormal: input.networkFormal, actions: input.content.actions },
       opts
     );
-    return publish(plan, input.tokenAmount, input.mainBox, 'trust framework', 'CREATE_TRUST_FRAMEWORK_FAILED');
+    return publish(plan, input.tokenAmount, input.mainBox, 'trust framework', 'CREATE_TRUST_FRAMEWORK_FAILED', input.contentSource);
   }
 }
 

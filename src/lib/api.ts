@@ -11,7 +11,7 @@
 
 import { get } from 'svelte/store';
 import { demoMode } from './config';
-import { fetchFileSourcesByHash, getAllUrls } from 'source-application';
+import { fetchFileSourcesByHash, createFileSourceContentStore } from 'source-application';
 import type {
   Objective,
   Coverage,
@@ -19,13 +19,12 @@ import type {
   Result,
   ServiceData,
   ServiceMetadata,
-  StrictDefinitionBox,
+  NetworkDefinitionBox,
   TrustFrameworkBox
 } from './types';
 import {
   OPINION_TYPES,
   TYPE,
-  blake2bHex,
   isBlake2bId,
   setContentResolver,
   loadProofReputation,
@@ -35,13 +34,13 @@ import {
   loadBenchmarkCoverages as coreLoadBenchmarkCoverages,
   loadBenchmarks as coreLoadBenchmarks,
   loadResults as coreLoadResults,
-  loadStrictDefinitions as coreLoadStrictDefinitions,
-  loadStrictDefinition as coreLoadStrictDefinition,
+  loadNetworkDefinitions as coreLoadNetworkDefinitions,
+  loadNetworkDefinition as coreLoadNetworkDefinition,
   loadTrustFrameworks as coreLoadTrustFrameworks,
   loadServiceData as coreLoadServiceData,
   loadServiceMetadata as coreLoadServiceMetadata
 } from './registry/core.mjs';
-import { encodeNetworkFormal } from './strictDefinition';
+import { networkSpecFromFormal, type NetworkDefinitionContent } from './networkDefinition';
 
 // ── Constants ────────────────────────────────────────────────────────────────
 
@@ -95,33 +94,18 @@ function digestOf(idOrDigest: string): string {
 
 // ── Content of mode id ───────────────────────────────────────────────────────
 //
-// A box in mode id holds only the blake2b-256 digest of its content in R9. The bytes
-// come from the source-application FILE_SOURCE boxes for that digest; the core accepts
-// them only if their digest is R9.
+// A box in mode id holds only the blake2b-256 digest of its content in R9. A benchmark
+// and a result are always in this mode, and so is an objective of more than 2048 bytes.
+// The bytes come from the ContentStore of source-application: it asks for the opinions
+// of the type file-source of that digest, downloads their links, and gives the first bytes
+// whose digest is the one asked. The core accepts them only if their digest is R9.
 
-async function fetchContentByDigest(digest: string): Promise<Uint8Array | undefined> {
-  const sources = (await fetchFileSourcesByHash(digest, EXPLORER_API)) ?? [];
-  for (const source of sources) {
-    for (const url of getAllUrls(source)) {
-      try {
-        const res = await fetch(url);
-        if (!res.ok) continue;
-        const bytes = new Uint8Array(await res.arrayBuffer());
-        if (blake2bHex(bytes) === digest) return bytes;
-      } catch {
-        // Try the next URL.
-      }
-    }
-  }
-  return undefined;
-}
-
-setContentResolver(fetchContentByDigest);
+setContentResolver(createFileSourceContentStore({ explorerUri: EXPLORER_API }).resolve);
 
 // ── Reputation Hydration ─────────────────────────────────────────────────────
 //
 // The reputation of a profile is the ERG held by the boxes of its proof token in the
-// new contract (core.loadProofReputation). The old library's fetchProfileById /
+// new contract (core.loadProofReputation). The library function
 // calculate_reputation read the old contract, so they are not used.
 
 const reputationCache = new Map<string, Promise<number>>();
@@ -352,35 +336,46 @@ export async function loadResults(benchmarkId: string, benchmark?: Benchmark): P
   return results;
 }
 
-// ── Strict Definitions & Trust Frameworks ────────────────────────────────────
+// ── Network definitions & Trust Frameworks ───────────────────────────────────
 
-/** Load all Strict Definitions, one per definition id (the id of its formal). */
-export async function loadStrictDefinitions(): Promise<StrictDefinitionBox[]> {
-  if (get(demoMode)) return getDemoStrictDefinitions();
-  const items = (await coreLoadStrictDefinitions(EXPLORER_API)).map((d: any) => ({ ...d, reputation: 0 })) as StrictDefinitionBox[];
+/** The box of the UI for a network definition that the core read (the formal as a spec). */
+function networkBoxOf(d: any): NetworkDefinitionBox | null {
+  const formal = networkSpecFromFormal(d.formal);
+  if (!formal) return null;
+  const content: NetworkDefinitionContent = { name: d.name, prose: d.prose, formal };
+  return { id: d.id, boxId: d.boxId, profileId: d.profileId, content, reputation: 0 };
+}
+
+/** Load all network definitions, one per network id (the id of the canonical bytes of its formal). */
+export async function loadNetworkDefinitions(): Promise<NetworkDefinitionBox[]> {
+  if (get(demoMode)) return getDemoNetworkDefinitions();
+  const items = (await coreLoadNetworkDefinitions(EXPLORER_API))
+    .map(networkBoxOf)
+    .filter((d: NetworkDefinitionBox | null): d is NetworkDefinitionBox => d !== null);
   await hydrateReputations(items);
   return items;
 }
 
-/** Load one Strict Definition by its id (a search by R5, not a box lookup). */
-export async function loadStrictDefinition(definitionId: string): Promise<StrictDefinitionBox | null> {
-  if (get(demoMode)) return getDemoStrictDefinitions().find((d) => d.id === definitionId) ?? null;
-  if (!isBlake2bId(definitionId)) return null;
+/** Load one network definition by its id (a search by R5, not a box lookup). */
+export async function loadNetworkDefinition(networkId: string): Promise<NetworkDefinitionBox | null> {
+  if (get(demoMode)) return getDemoNetworkDefinitions().find((d) => d.id === networkId) ?? null;
+  if (!isBlake2bId(networkId)) return null;
   try {
-    const d = await coreLoadStrictDefinition(definitionId, EXPLORER_API);
-    if (!d) return null;
-    const [item] = await hydrateReputations([{ ...d, reputation: 0 } as StrictDefinitionBox]);
+    const d = await coreLoadNetworkDefinition(networkId, EXPLORER_API);
+    const box = d ? networkBoxOf(d) : null;
+    if (!box) return null;
+    const [item] = await hydrateReputations([box]);
     return item ?? null;
   } catch {
     return null;
   }
 }
 
-/** Load the Dependency Trust Frameworks of a network Strict Definition (R5 = its id). */
-export async function loadTrustFrameworks(definitionId: string): Promise<TrustFrameworkBox[]> {
-  if (get(demoMode)) return getDemoTrustFrameworks(definitionId);
-  const definition = await coreLoadStrictDefinition(definitionId, EXPLORER_API);
-  const items = (await coreLoadTrustFrameworks(definitionId, EXPLORER_API, { definition })).map((f: any) => ({
+/** Load the Dependency Trust Frameworks of a network definition (R5 = its id). */
+export async function loadTrustFrameworks(networkId: string): Promise<TrustFrameworkBox[]> {
+  if (get(demoMode)) return getDemoTrustFrameworks(networkId);
+  const definition = await coreLoadNetworkDefinition(networkId, EXPLORER_API);
+  const items = (await coreLoadTrustFrameworks(networkId, EXPLORER_API, { definition })).map((f: any) => ({
     ...f,
     reputation: 0
   })) as TrustFrameworkBox[];
@@ -390,7 +385,7 @@ export async function loadTrustFrameworks(definitionId: string): Promise<TrustFr
 
 // ── Service info (metadata + data) ─────────────────────────────────────────────
 //
-// Both types are opinions about a service id (R5 = the ASCII bytes of `<type>:<digest>`).
+// Both types are opinions about a service id (R5 = Hash.type then Hash.value of the id `<type>:<digest>`).
 // The mode is R6.id: inline (R9 = the content) or id (R9 = the blake2b-256 digest of
 // the content, resolved through source-application FILE_SOURCE boxes).
 
@@ -424,86 +419,83 @@ export async function resolveServiceInfoSources(digestOrId: string) {
   }
 }
 
-// ── Demo data: Strict Definitions, Trust Frameworks, Service info ────────────
+// ── Demo data: network definitions, Trust Frameworks, Service info ────────────
 
-/** Representative demo network strict definitions for demo mode. */
-function getDemoStrictDefinitions(): StrictDefinitionBox[] {
-  const defs: StrictDefinitionBox[] = [
+/** Representative demo network definitions for demo mode. */
+function getDemoNetworkDefinitions(): NetworkDefinitionBox[] {
+  const defs: NetworkDefinitionBox[] = [
     {
-      id: 'demo-strictdef-001',
-      boxId: 'demo-strictdef-001',
-      profileId: demoProfileId('strictdef-celaut-comm'),
+      id: 'demo-network-001',
+      boxId: 'demo-network-001',
+      profileId: demoProfileId('network-celaut-comm'),
       content: {
-        kind: 'network' as any,
-        tag: 'network:celaut-comm-domain',
+        name: 'celaut comm domain',
         prose:
           'The native celaut communication domain — gRPC over the celaut-v1 protocol. Services that carry this network descriptor accept celaut calls via the gRPC transport stack and resolve peers through environment-variable injection provided by the nodo executor.',
-        formal: encodeNetworkFormal({
-          protocol: 'grpc/celaut-v1',
-          peerDiscovery: 'environment_variable',
-          actions: {
-            send_request: 'Issue a unary gRPC call to a peer service resolved via the nodo-injected address.',
-            receive_response: 'Accept and decode the unary gRPC response returned by the peer.',
-            stream_data: 'Open a bidirectional gRPC stream to exchange a sequence of messages with a peer.'
-          }
-        })
+        formal: {
+            protocol: 'grpc/celaut-v1',
+            peerDiscovery: 'environment_variable',
+            actions: {
+              send_request: 'Issue a unary gRPC call to a peer service resolved via the nodo-injected address.',
+              receive_response: 'Accept and decode the unary gRPC response returned by the peer.',
+              stream_data: 'Open a bidirectional gRPC stream to exchange a sequence of messages with a peer.'
+            }
+        }
       },
-      reputation: demoReputationFor(demoProfileId('strictdef-celaut-comm'))
+      reputation: demoReputationFor(demoProfileId('network-celaut-comm'))
     },
     {
-      id: 'demo-strictdef-002',
-      boxId: 'demo-strictdef-002',
-      profileId: demoProfileId('strictdef-ergo-explorer'),
+      id: 'demo-network-002',
+      boxId: 'demo-network-002',
+      profileId: demoProfileId('network-ergo-explorer'),
       content: {
-        kind: 'network' as any,
-        tag: 'network:ergo-explorer-rest',
+        name: 'ergo explorer rest',
         prose:
           'The public Ergo Explorer REST API (api.ergoplatform.com). Services that reference this network make outbound HTTPS requests to the Explorer for box lookups, transaction broadcasting, and chain state queries. Peer discovery is static (the well-known base URL).',
-        formal: encodeNetworkFormal({
-          protocol: 'https/rest-json',
-          peerDiscovery: 'static',
-          actions: {
-            query_boxes: 'Fetch UTXO boxes by address, token, or box id from the Explorer REST API.',
-            broadcast_tx: 'Submit a signed transaction to the network through the Explorer endpoint.',
-            get_block_info: 'Read block headers and chain state (height, difficulty) from the Explorer.'
-          }
-        })
+        formal: {
+            protocol: 'https/rest-json',
+            peerDiscovery: 'static',
+            actions: {
+              query_boxes: 'Fetch UTXO boxes by address, token, or box id from the Explorer REST API.',
+              broadcast_tx: 'Submit a signed transaction to the network through the Explorer endpoint.',
+              get_block_info: 'Read block headers and chain state (height, difficulty) from the Explorer.'
+            }
+        }
       },
-      reputation: demoReputationFor(demoProfileId('strictdef-ergo-explorer'))
+      reputation: demoReputationFor(demoProfileId('network-ergo-explorer'))
     },
     {
-      id: 'demo-strictdef-003',
-      boxId: 'demo-strictdef-003',
-      profileId: demoProfileId('strictdef-ipfs-content'),
+      id: 'demo-network-003',
+      boxId: 'demo-network-003',
+      profileId: demoProfileId('network-ipfs-content'),
       content: {
-        kind: 'network' as any,
-        tag: 'network:ipfs-content-addressing',
+        name: 'ipfs content addressing',
         prose:
           'IPFS content-addressed networking. Services that reference this network fetch or publish blobs by CID using the IPFS DHT. Celaut uses IPFS hashes as service identifiers, so any service that resolves its own binary this way participates in this network.',
-        formal: encodeNetworkFormal({
-          protocol: 'ipfs/bitswap',
-          peerDiscovery: 'dht',
-          actions: {
-            fetch_content: 'Retrieve a content-addressed blob by CID over the IPFS bitswap exchange.',
-            publish_content: 'Pin and announce a blob to the DHT so other peers can resolve it by CID.',
-            resolve_cid: 'Look up which peers can serve a given CID through the IPFS DHT.'
-          }
-        })
+        formal: {
+            protocol: 'ipfs/bitswap',
+            peerDiscovery: 'dht',
+            actions: {
+              fetch_content: 'Retrieve a content-addressed blob by CID over the IPFS bitswap exchange.',
+              publish_content: 'Pin and announce a blob to the DHT so other peers can resolve it by CID.',
+              resolve_cid: 'Look up which peers can serve a given CID through the IPFS DHT.'
+            }
+        }
       },
-      reputation: demoReputationFor(demoProfileId('strictdef-ipfs-content'))
+      reputation: demoReputationFor(demoProfileId('network-ipfs-content'))
     }
   ];
   return defs;
 }
 
-/** Demo trust frameworks for each demo network strict definition. */
-function getDemoTrustFrameworks(strictDefBoxId: string): TrustFrameworkBox[] {
-  // Each demo strict def box gets one trust framework.
+/** Demo trust frameworks for each demo network. */
+function getDemoTrustFrameworks(networkId: string): TrustFrameworkBox[] {
+  // Each demo network gets one trust framework.
   const map: Record<string, TrustFrameworkBox> = {
-    'demo-strictdef-001': {
+    'demo-network-001': {
       boxId: 'demo-dtf-001',
       profileId: demoProfileId('dtf-celaut-comm'),
-      definitionId: 'demo-strictdef-001',
+      networkId: 'demo-network-001',
       actions: [
         { name: 'send_request',     trust: 1, access: 1 },
         { name: 'receive_response', trust: 1, access: 1 },
@@ -511,10 +503,10 @@ function getDemoTrustFrameworks(strictDefBoxId: string): TrustFrameworkBox[] {
       ],
       reputation: demoReputationFor(demoProfileId('dtf-celaut-comm'))
     },
-    'demo-strictdef-002': {
+    'demo-network-002': {
       boxId: 'demo-dtf-002',
       profileId: demoProfileId('dtf-ergo-explorer'),
-      definitionId: 'demo-strictdef-002',
+      networkId: 'demo-network-002',
       actions: [
         { name: 'query_boxes',    trust: 2, access: 2 },
         { name: 'broadcast_tx',   trust: 1, access: 2 },
@@ -522,10 +514,10 @@ function getDemoTrustFrameworks(strictDefBoxId: string): TrustFrameworkBox[] {
       ],
       reputation: demoReputationFor(demoProfileId('dtf-ergo-explorer'))
     },
-    'demo-strictdef-003': {
+    'demo-network-003': {
       boxId: 'demo-dtf-003',
       profileId: demoProfileId('dtf-ipfs'),
-      definitionId: 'demo-strictdef-003',
+      networkId: 'demo-network-003',
       actions: [
         { name: 'fetch_content',   trust: 1, access: 1 },
         { name: 'publish_content', trust: 2, access: 1 },
@@ -534,7 +526,7 @@ function getDemoTrustFrameworks(strictDefBoxId: string): TrustFrameworkBox[] {
       reputation: demoReputationFor(demoProfileId('dtf-ipfs'))
     }
   };
-  const fw = map[strictDefBoxId];
+  const fw = map[networkId];
   return fw ? [fw] : [];
 }
 
@@ -660,7 +652,7 @@ function singleMetricBenchmark(opts: {
     name: opts.name,
     description: opts.description,
     caseDescriptors: [],
-    performanceMetrics: [{ name: opts.metricName, description: opts.description, higherIsBetter: opts.higherIsBetter }],
+    performanceMetrics: [{ name: opts.metricName, description: opts.description, unit: 'count', higherIsBetter: opts.higherIsBetter }],
     sourceHash: opts.sourceHash,
     coverages: (opts.coverages ?? []).map((c) => ({
       boxId: c.boxId,
@@ -1084,14 +1076,14 @@ export function getDemoObjectives(): Objective[] {
           description: 'Latency, throughput, and cost across model size, context length, and batch size. Cases sweep a 2×3×2 grid; metrics are independent dimensions.',
           // NEW SHAPE: native multi-descriptor + multi-metric.
           caseDescriptors: [
-            { name: 'model_size_b', description: 'Parameter count, in billions (7 or 70).' },
-            { name: 'context_tokens', description: 'Prompt + completion tokens per request.' },
-            { name: 'batch_size', description: 'Concurrent requests per inference call.' }
+            { name: 'model_size_b', description: 'Parameter count, in billions (7 or 70).', unit: 'billion' },
+            { name: 'context_tokens', description: 'Prompt + completion tokens per request.', unit: 'count' },
+            { name: 'batch_size', description: 'Concurrent requests per inference call.', unit: 'count' }
           ],
           performanceMetrics: [
-            { name: 'latency_p50_ms', description: 'Median end-to-end request latency.', higherIsBetter: false },
-            { name: 'throughput_tok_per_s', description: 'Decoded tokens per second per request.', higherIsBetter: true },
-            { name: 'cost_per_1k_tokens_usd', description: 'Billed cost per 1k output tokens.', higherIsBetter: false }
+            { name: 'latency_p50_ms', description: 'Median end-to-end request latency.', unit: 'millisecond', higherIsBetter: false },
+            { name: 'throughput_tok_per_s', description: 'Decoded tokens per second per request.', unit: 'count', higherIsBetter: true },
+            { name: 'cost_per_1k_tokens_usd', description: 'Billed cost per 1k output tokens.', unit: 'microdollar', higherIsBetter: false }
           ],
           results: [
             {
@@ -1171,12 +1163,12 @@ export function getDemoObjectives(): Objective[] {
           name: 'Quality Grid (MMLU + HumanEval)',
           description: 'Quality across model size on two evaluation suites. caseMeta = [model_size_b, eval_suite_id] where 0 = MMLU, 1 = HumanEval.',
           caseDescriptors: [
-            { name: 'model_size_b', description: 'Parameter count, in billions.' },
-            { name: 'eval_suite_id', description: '0 = MMLU (general knowledge), 1 = HumanEval (code).' }
+            { name: 'model_size_b', description: 'Parameter count, in billions.', unit: 'billion' },
+            { name: 'eval_suite_id', description: '0 = MMLU (general knowledge), 1 = HumanEval (code).', unit: 'count' }
           ],
           performanceMetrics: [
-            { name: 'accuracy_pct', description: 'Suite accuracy (%) — for code suites this is pass@1.', higherIsBetter: true },
-            { name: 'std_err', description: 'Standard error of the accuracy estimate.', higherIsBetter: false }
+            { name: 'accuracy_pct', description: 'Suite accuracy (%) — for code suites this is pass@1.', unit: 'percent', higherIsBetter: true },
+            { name: 'std_err', description: 'Standard error of the accuracy estimate.', unit: 'count', higherIsBetter: false }
           ],
           results: [
             {
@@ -1246,11 +1238,11 @@ export function getDemoObjectives(): Objective[] {
           name: 'Return on the $100 Float',
           description: 'Start the agent with a fixed cash float (the case descriptor) and let it run for a day. Net profit in USD is what matters; we also clock how long it took to double the money.',
           caseDescriptors: [
-            { name: 'starting_capital_usd', description: 'The cash float the agent is handed at t=0, in USD.' }
+            { name: 'starting_capital_usd', description: 'The cash float the agent is handed at t=0, in USD.', unit: 'microdollar' }
           ],
           performanceMetrics: [
-            { name: 'net_profit_usd', description: 'USD left over the starting float at end of day. Higher is better.', higherIsBetter: true },
-            { name: 'time_to_double_hours', description: 'Hours until the float doubled (capped at 24 if never). Lower is better.', higherIsBetter: false }
+            { name: 'net_profit_usd', description: 'USD left over the starting float at end of day. Higher is better.', unit: 'microdollar', higherIsBetter: true },
+            { name: 'time_to_double_hours', description: 'Hours until the float doubled (capped at 24 if never). Lower is better.', unit: 'count', higherIsBetter: false }
           ],
           results: [
             {

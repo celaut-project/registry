@@ -5,10 +5,10 @@
    * Handles search input, network list rendering with consistent
    * item sizing, and clear active/hover states.
    */
-  import type { StrictDefinitionBox } from '$lib/types';
+  import type { NetworkDefinitionBox } from '$lib/types';
   import { createEventDispatcher } from 'svelte';
 
-  export let networks: StrictDefinitionBox[] = [];
+  export let networks: NetworkDefinitionBox[] = [];
   export let loading = false;
   export let searchQuery = '';
   export let selectedBoxId: string | null = null;
@@ -20,7 +20,7 @@
 
   const dispatch = createEventDispatcher<{
     search: string;
-    select: StrictDefinitionBox;
+    select: NetworkDefinitionBox;
     create: void;
   }>();
 </script>
@@ -75,7 +75,7 @@
           aria-selected={selectedBoxId === def.id}
           on:click={() => dispatch('select', def)}
         >
-          <span class="sidebar__item-tag">{def.content.tag}</span>
+          <span class="sidebar__item-tag">{def.content.name}</span>
           <span class="sidebar__item-prose">
             {def.content.prose || 'No description'}
           </span>

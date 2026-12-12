@@ -6,8 +6,8 @@
    * and a list of existing framework cards with score badges and action tables.
    */
   import { createEventDispatcher } from 'svelte';
-  import type { StrictDefinitionBox, TrustFrameworkBox } from '$lib/types';
-  import { isNetworkDefinition, networkSpecOf } from '$lib/strictDefinition';
+  import type { NetworkDefinitionBox, TrustFrameworkBox } from '$lib/types';
+  import { isNetworkDefinition, networkSpecOf } from '$lib/networkDefinition';
   import {
     TrustLevel,
     AccessLevel,
@@ -18,7 +18,7 @@
   import InfoTip from '../InfoTip.svelte';
   import DetailDialog from './DetailDialog.svelte';
 
-  export let network: StrictDefinitionBox;
+  export let network: NetworkDefinitionBox;
   export let selectedFrameworks: TrustFrameworkBox[] = [];
   export let loadingFrameworks = false;
 

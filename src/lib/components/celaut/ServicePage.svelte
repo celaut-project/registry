@@ -6,10 +6,10 @@
    * network refs, metadata, associated objectives, and a ForumSidebar entry-point.
    */
   import { onMount, createEventDispatcher } from 'svelte';
-  import { loadServiceData, loadServiceMetadata, loadStrictDefinition, formatServiceId } from '$lib/api';
+  import { loadServiceData, loadServiceMetadata, loadNetworkDefinition, formatServiceId } from '$lib/api';
   import type { ServiceData, ServiceMetadata } from '$lib/types';
   import type { Objective } from '$lib/types';
-  import type { StrictDefinitionBox } from '$lib/types';
+  import type { NetworkDefinitionBox } from '$lib/types';
   import { toasts } from './toastStore';
   import { openForum } from './forumSidebar';
   import { viewedNetworkId, networkPageReturn } from '$lib/stores';
@@ -27,8 +27,8 @@
   let data: ServiceData[] = [];
   let loading = false;
 
-  // Map from network boxId → resolved StrictDefinitionBox (for inline display)
-  let resolvedNetworks: Record<string, StrictDefinitionBox | null> = {};
+  // Map from network boxId → resolved NetworkDefinitionBox (for inline display)
+  let resolvedNetworks: Record<string, NetworkDefinitionBox | null> = {};
   let resolvingNetworks: Set<string> = new Set();
 
   const asArray = (v: unknown): any[] => (Array.isArray(v) ? v : v == null ? [] : [v]);
@@ -77,7 +77,7 @@
     if (resolvingNetworks.has(boxId) || boxId in resolvedNetworks) return;
     resolvingNetworks = new Set([...resolvingNetworks, boxId]);
     try {
-      const def = await loadStrictDefinition(boxId);
+      const def = await loadNetworkDefinition(boxId);
       resolvedNetworks = { ...resolvedNetworks, [boxId]: def };
     } catch {
       resolvedNetworks = { ...resolvedNetworks, [boxId]: null };

@@ -18,7 +18,7 @@ import type {
   BenchmarkCreationInput,
   ResultCreationInput,
   ServiceInfoCreationInput,
-  StrictDefinitionCreationInput,
+  NetworkDefinitionCreationInput,
   TrustFrameworkCreationInput
 } from './types';
 
@@ -85,8 +85,8 @@ export async function createServiceMetadata(input: ServiceInfoCreationInput): Pr
   return getProvider().createServiceMetadata(input);
 }
 
-export async function createStrictDefinition(input: StrictDefinitionCreationInput): Promise<string> {
-  return getProvider().createStrictDefinition(input);
+export async function createNetworkDefinition(input: NetworkDefinitionCreationInput): Promise<string> {
+  return getProvider().createNetworkDefinition(input);
 }
 
 export async function createTrustFramework(input: TrustFrameworkCreationInput): Promise<string> {

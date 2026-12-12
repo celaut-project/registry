@@ -72,6 +72,19 @@ export interface Objective {
   __hydrated?: boolean;
 }
 
+/**
+ * An offer to publish a file-source (source-application) for a content in mode id. The registry
+ * has no hosting of its own: the publisher puts the bytes at `link` and gives the link. A reader
+ * gets the bytes from the link and accepts them only if their digest is R9. `proof` is the
+ * reputation proof of the publisher (source-application publishes the file-source with it).
+ */
+export interface ContentSourceOffer {
+  link: string;
+  /** True if the link gives a text with one URI on each line (the bytes are the bytes of each URI). */
+  manifest?: boolean;
+  proof: unknown;
+}
+
 /** Payload used to create a new Objective. */
 export interface ObjectiveCreationInput {
   name: string;
@@ -86,6 +99,8 @@ export interface ObjectiveCreationInput {
   /** Reputation token supply to mint when creating the objective profile. */
   tokenAmount?: number;
   mainBox?: unknown;
+  /** For a content in mode id: publish a file-source of the content with this link. */
+  contentSource?: ContentSourceOffer;
 }
 
 /**
@@ -127,22 +142,29 @@ export interface CoverageCreationInput {
   mainBox?: unknown;
 }
 
-/** One case axis of a benchmark: a name and a description. Not a celaut.Descriptor. */
+/**
+ * One case axis of a benchmark: a name, a description and a unit. The value of this axis
+ * in a case of a result is an integer number of the unit (for example `byte`). Not a celaut.Descriptor.
+ */
 export interface CaseDescriptor {
   name: string;
   description: string;
+  /** The unit of the integer values of this axis (for example `byte`). Required to publish. */
+  unit: string;
 }
 
 export interface PerformanceMetric {
   name: string;
   description: string;
+  /** The unit of the integer values of this metric (for example `microsecond`). Required to publish. */
+  unit: string;
   higherIsBetter: boolean;
 }
 
 export interface CaseExecutionData {
-  /** Numerical values corresponding positionally to the Benchmark's caseDescriptors */
+  /** Integer values, in the unit of each item, corresponding positionally to the Benchmark's caseDescriptors */
   caseMeta: number[];
-  /** Numerical measurements corresponding positionally to the Benchmark's performanceMetrics */
+  /** Integer measurements, in the unit of each item, corresponding positionally to the Benchmark's performanceMetrics */
   metricsValues: number[];
 }
 
@@ -189,6 +211,8 @@ export interface BenchmarkCreationInput {
   /** Reputation token amount to allocate to the opinion. */
   tokenAmount?: number;
   mainBox?: unknown;
+  /** For a content in mode id: publish a file-source of the content with this link. */
+  contentSource?: ContentSourceOffer;
 }
 
 /**
@@ -227,6 +251,8 @@ export interface ResultCreationInput {
   tokenAmount?: number;
   /** Optional main box used for live on-chain writes. */
   mainBox?: unknown;
+  /** The result is always in mode id: publish a file-source of the content with this link. */
+  contentSource?: ContentSourceOffer;
 }
 
 /**
@@ -238,7 +264,7 @@ export interface ResultCreationInput {
  *  - service-data     → a serialized celaut.Service fragment (protobuf): schema, and
  *                       optionally api, network, container architecture/init/resources/devices.
  *  - service-metadata → {name, description, tags}, for a person.
- * R5 is the ASCII bytes of the service id `<type>:<digest>`.
+ * R5 is Hash.type then Hash.value of the service id `<type>:<digest>` (bytes).
  *
  * The mode is R6.id (no heuristic on the R9 bytes):
  *  - `inline` — R9 is the content.
@@ -298,16 +324,16 @@ export interface ServiceMetadata {
   reputation?: number;
 }
 
-import type { StrictDefinitionContent } from './strictDefinition';
+import type { NetworkDefinitionContent, NetworkFormalObject } from './networkDefinition';
 import type { ActionAssessment } from './trustFramework';
 
-/** A Strict Definition (Tag-Prose-Formal). Its id is the id of its formal (R5). */
-export interface StrictDefinitionBox {
-  /** The definition id: the id of the UTF-8 bytes of content.formal. */
+/** A network definition. Its id is the id of the canonical bytes of its formal (R5 is its digest). */
+export interface NetworkDefinitionBox {
+  /** The network id: the id of the canonical bytes of content.formal. */
   id: string;
   boxId: string;
   profileId: string;
-  content: StrictDefinitionContent;
+  content: NetworkDefinitionContent;
   reputation?: number;
 }
 
@@ -315,44 +341,48 @@ export interface StrictDefinitionBox {
 export interface TrustFrameworkBox {
   boxId: string;
   profileId: string;
-  /** R5: the id of the network Strict Definition this framework assesses. */
-  definitionId: string;
+  /** R5: the id of the network definition this framework assesses. */
+  networkId: string;
   actions: ActionAssessment[];
   reputation?: number;
 }
 
-/** Input for publishing a Strict Definition: {kind, tag, prose, formal (a string)}. */
-export interface StrictDefinitionCreationInput {
-  content: StrictDefinitionContent;
+/** Input for publishing a network definition: {name, prose, formal}. */
+export interface NetworkDefinitionCreationInput {
+  content: NetworkDefinitionContent;
   tokenAmount?: number;
   mainBox?: unknown;
+  contentSource?: ContentSourceOffer;
 }
 
 /** Input for publishing a Dependency Trust Framework box on-chain. */
 export interface TrustFrameworkCreationInput {
-  /** R5: the id of the network Strict Definition this framework assesses. */
-  definitionId: string;
-  /** The formal of the definition, to check that the names are its actions. */
-  networkFormal?: string;
+  /** R5: the id of the network definition this framework assesses. */
+  networkId: string;
+  /** The formal of the network, to check that the names are its actions. */
+  networkFormal?: NetworkFormalObject;
   content: { actions: ActionAssessment[] };
   tokenAmount?: number;
   mainBox?: unknown;
+  contentSource?: ContentSourceOffer;
 }
 
 /** Payload used to create a Service Data / Service Metadata opinion. */
 export interface ServiceInfoCreationInput {
-  /** Service id `<type>:<digest>` the info is about — its ASCII bytes are R5. */
+  /** Service id `<type>:<digest>` the info is about — its bytes Hash.type then Hash.value are R5. */
   serviceId: string;
   /**
    * service-metadata: {name, description, tags}. service-data: `{ contentHex }`, the
    * bytes of a serialized celaut.Service fragment. The mode (inline or id) is selected
-   * by the size of the box.
+   * by the size of the content: more than 2048 bytes goes in mode id.
    */
   content: Record<string, unknown>;
   /** Reputation token amount to allocate to the opinion. */
   tokenAmount?: number;
   /** Optional main box used for live on-chain writes. */
   mainBox?: unknown;
+  /** For a content in mode id: publish a file-source of the content with this link. */
+  contentSource?: ContentSourceOffer;
 }
 
 /** Result from creating an entity. */

@@ -5,13 +5,13 @@
    * Uses a structured layout with clear label/value hierarchy,
    * normalized action chips, and an Explorer link.
    */
-  import type { StrictDefinitionBox } from '$lib/types';
-  import { isNetworkDefinition, networkSpecOf } from '$lib/strictDefinition';
+  import type { NetworkDefinitionBox } from '$lib/types';
+  import { isNetworkDefinition, networkSpecOf } from '$lib/networkDefinition';
   import ExplorerLink from '../ExplorerLink.svelte';
   import InfoTip from '../InfoTip.svelte';
   import DetailDialog from './DetailDialog.svelte';
 
-  export let network: StrictDefinitionBox;
+  export let network: NetworkDefinitionBox;
 
   let showDialog = false;
 
@@ -25,7 +25,7 @@
   <!-- Header: tag, explorer link, box ID -->
   <div class="detail-card__header">
     <div class="detail-card__title-row">
-      <span class="detail-card__tag">{network.content.tag}</span>
+      <span class="detail-card__tag">{network.content.name}</span>
       <ExplorerLink
         boxId={network.boxId}
         liveTooltip="View Strict Definition box on Explorer"
@@ -105,7 +105,7 @@
 <!-- Full-detail dialog -->
 <DetailDialog
   bind:open={showDialog}
-  title={network.content.tag}
+  title={network.content.name}
   subtitle="Network definition"
 >
   {#if network.content.prose}
