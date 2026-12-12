@@ -1,13 +1,18 @@
 /**
  * Celaut Registry MCP — publish (state-mutating) surface.
  *
- * Creates on-chain reputation opinions (Objective / Coverage / Benchmark /
- * Result). It repeats nothing from `src/`:
- *   - WHAT goes on chain (Type NFT, R5 pointer, R9 content) comes from the
- *     `build*Opinion` functions of `src/lib/registry/core.mjs`, the same ones the
- *     web app (`ergoProvider.ts`) uses.
- *   - HOW the transaction is built and signed comes from `reputation-system/node`
- *     (`create_opinion_with_signer`, `SeedSigner`, `UnsignedSigner`, Fleet SDK).
+ * Creates opinions of the new reputation proof layout (nodo
+ * contract/descriptors/contracts/reputation/ergo-reputation-proof.descriptor):
+ * R4 = the digest of the formal of the opinion type, R5 = the exact object bytes,
+ * R6 = (locked, id), R9 = the content or its digest. It repeats nothing from `src/`:
+ *   - WHAT goes on chain (R4, R5, R9, mode) comes from the `build*Opinion` functions
+ *     of `src/lib/registry/core.mjs`, the same ones the web app (`ergoProvider.ts`) uses.
+ *   - HOW the transaction is built comes from `src/lib/registry/proofTx.mjs` (Fleet
+ *     SDK; the `reputation-system` library still writes the old layout). Only the
+ *     signers come from `reputation-system/node` (`SeedSigner`, `UnsignedSigner`).
+ *
+ * Writes are off until CELAUT_REPUTATION_WRITES=1 (see proofTx.mjs): the new script is
+ * not accepted by the reputation-systems authors yet. Use it only on testnet or a mock chain.
  *
  * Two signing modes, picked by the environment:
  *
@@ -24,26 +29,21 @@
  *      signed transaction to `submit_signed_transaction`.
  */
 
-import {
-  SeedSigner,
-  UnsignedSigner,
-  create_opinion_with_signer,
-  convertToRPBox
-} from 'reputation-system/node';
+import { SeedSigner, UnsignedSigner } from 'reputation-system/node';
 import {
   DEFAULT_EXPLORER_API,
-  isHexId,
-  SERVICE_DATA_TYPE_ID,
-  SERVICE_METADATA_TYPE_ID,
+  bytesToHex,
   buildObjectiveOpinion,
   buildCoverageOpinion,
   buildBenchmarkOpinion,
-  buildResultOpinion
+  buildResultOpinion,
+  buildStrictDefinitionOpinion,
+  buildTrustFrameworkOpinion,
+  buildServiceDataOpinion,
+  buildServiceMetadataOpinion,
+  buildGenericOpinion
 } from '../src/lib/registry/core.mjs';
-
-// Created opinions are locked: each entity can be referenced by another, and an
-// update would change its box id (its identity). Mirrors src/lib/ergoProvider.ts.
-const LOCKED = true;
+import { parseReserveBox, publishOpinionWithSigner } from '../src/lib/registry/proofTx.mjs';
 
 const DEFAULT_NODE_URI = 'http://localhost:9053';
 
@@ -76,8 +76,8 @@ export function makeSigner(address) {
 }
 
 /**
- * Fetch a reputation-proof box by id and shape it into the RPBox (`main_box`)
- * that `create_opinion` consumes (reputation-system's own `convertToRPBox`).
+ * Fetch the reserve box of a proof (R5 = its proof token id) by box id, and check that
+ * it is a box of the new contract with an R6 pair.
  */
 export async function fetchMainBox(mainBoxId) {
   if (!/^[0-9a-fA-F]{64}$/.test(mainBoxId || '')) {
@@ -85,29 +85,32 @@ export async function fetchMainBox(mainBoxId) {
   }
   const res = await fetch(`${DEFAULT_EXPLORER_API}/api/v1/boxes/${mainBoxId}`);
   if (!res.ok) throw new Error(`Failed to fetch main box ${mainBoxId}: HTTP ${res.status}`);
-  const box = await res.json();
-
-  const reputationTokenId = box?.assets?.[0]?.tokenId;
-  if (!reputationTokenId) {
-    throw new Error(`Box ${mainBoxId} holds no reputation token; not a valid main box.`);
-  }
-  const rpbox = convertToRPBox(box, reputationTokenId, new Map());
-  if (!rpbox) throw new Error(`Box ${mainBoxId} is not a reputation proof box.`);
-  // Fleet's `.from()` wants EIP-12 string amounts.
-  rpbox.box.value = String(rpbox.box.value);
-  rpbox.box.assets = rpbox.box.assets.map((a) => ({ tokenId: a.tokenId, amount: String(a.amount) }));
-  return rpbox;
+  return parseReserveBox(await res.json());
 }
 
-/** Normalize a SignerResult into an MCP-friendly payload. */
-function describeResult(result) {
+/** Normalize a SignerResult into an MCP-friendly payload, with what was published. */
+function describeResult(result, plan) {
+  const published = {
+    type: plan.type,
+    r4: plan.r4,
+    objectText: new TextDecoder().decode(plan.object),
+    mode: plan.mode,
+    positive: plan.positive,
+    locked: plan.locked,
+    contentDigest: plan.contentDigest,
+    ...(plan.id ? { id: plan.id } : {}),
+    // In mode id, R9 holds only the digest: the publisher must make these bytes
+    // available by that digest (for example in a source-application FILE_SOURCE box).
+    ...(plan.mode === 'id' ? { contentHex: bytesToHex(plan.content) } : {})
+  };
   if (result.kind === 'submitted') {
-    return { mode: 'internal', submitted: true, txId: result.txId };
+    return { mode: 'internal', submitted: true, txId: result.txId, published };
   }
   return {
     mode: 'external',
     submitted: false,
     unsignedTransaction: result.transaction,
+    published,
     note:
       'Transaction built but NOT signed or broadcast. Sign it outside this server ' +
       '(e.g. `nodo sign ...`, Nautilus, ErgoPay), then call submit_signed_transaction ' +
@@ -115,39 +118,47 @@ function describeResult(result) {
   };
 }
 
-async function publishOpinion({ typeNftId, objectPointer, content }, input) {
-  if (!isHexId(typeNftId)) {
-    throw new Error(
-      `Type NFT id is still a placeholder (${typeNftId}); mint it and set it in src/lib/registry/core.mjs.`
-    );
-  }
+/** Publish one opinion plan (a core build*Opinion result). */
+export async function publishOpinion(plan, input) {
   const signer = makeSigner(input.address);
-  const main_box = await fetchMainBox(input.mainBoxId);
-  const result = await create_opinion_with_signer(
-    signer,
-    DEFAULT_EXPLORER_API,
-    input.tokenAmount ?? 1,
-    typeNftId,
-    objectPointer,
-    true, // polarization (positive)
-    content,
-    LOCKED,
-    main_box
-  );
-  return describeResult(result);
+  const reserve = await fetchMainBox(input.mainBoxId);
+  const result = await publishOpinionWithSigner(signer, reserve, plan, input.tokenAmount ?? 1);
+  return describeResult(result, plan);
 }
 
-export const createObjective = (input) => publishOpinion(buildObjectiveOpinion(input), input);
-export const createCoverage = (input) => publishOpinion(buildCoverageOpinion(input), input);
-export const createBenchmark = (input) => publishOpinion(buildBenchmarkOpinion(input), input);
-export const createResult = (input) => publishOpinion(buildResultOpinion(input), input);
+const opts = (input) => ({
+  positive: input.positive ?? true,
+  locked: input.locked ?? true,
+  ...(input.mode ? { mode: input.mode } : {})
+});
+const tool = (build) => async (input) => publishOpinion(build(input, opts(input)), input);
 
-// Service info: R5 = service id, R9 = the spec fragment (object) OR a blake2b
-// hash string pointing at the content in `sources`; passed through verbatim.
-const serviceInfo = (typeNftId) => (input) =>
-  publishOpinion({ typeNftId, objectPointer: input.serviceId, content: input.content }, input);
-export const createServiceData = serviceInfo(SERVICE_DATA_TYPE_ID);
-export const createServiceMetadata = serviceInfo(SERVICE_METADATA_TYPE_ID);
+export const createObjective = tool(buildObjectiveOpinion);
+export const createCoverage = tool(buildCoverageOpinion);
+export const createBenchmark = tool(buildBenchmarkOpinion);
+export const createResult = tool(buildResultOpinion);
+export const createStrictDefinition = tool(buildStrictDefinitionOpinion);
+export const createTrustFramework = tool(buildTrustFrameworkOpinion);
+export const createServiceData = tool(buildServiceDataOpinion);
+export const createServiceMetadata = tool(buildServiceMetadataOpinion);
+
+/**
+ * A generic opinion of any registry type, for example a dispute: positive = false with
+ * the same object and content as the opinion that it disputes.
+ */
+export const createOpinion = async (input) =>
+  publishOpinion(
+    buildGenericOpinion({
+      type: input.type,
+      object: input.object,
+      content: input.content,
+      hex: input.hex === true,
+      positive: input.positive ?? false,
+      locked: input.locked ?? true,
+      mode: input.mode
+    }),
+    input
+  );
 
 /**
  * External mode, second step: broadcast a transaction signed outside. It does

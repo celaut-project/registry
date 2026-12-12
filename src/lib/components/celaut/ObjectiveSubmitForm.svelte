@@ -48,21 +48,25 @@
       validationErrors = { name: 'Objective name is required.' };
       return;
     }
+    if (!newObjectiveFormal.trim()) {
+      submitError = 'The formal is required: the objective id is the id of the formal.';
+      return;
+    }
     submitting = true;
     submitError = null;
     submitTx = null;
     try {
-      // Routes to ergoProvider.createObjective in chain mode (mints an Objective Type
-      // NFT via reputation-system's create_opinion against OBJECTIVE_TYPE_ID) or
-      // to mockDb.createObjective in demo mode. Mirrors handleSubmitObjective in
-      // App.svelte / handleCreateBenchmark / etc.
+      // Routes to ergoProvider.createObjective in chain mode (an objective opinion:
+      // R4 = the digest of the objective formal, R5 = the id of the formal of this
+      // objective) or to mockDb.createObjective in demo mode. Mirrors
+      // handleSubmitObjective in App.svelte / handleCreateBenchmark / etc.
       const txId = await createObjective({
         name: newObjectiveName.trim(),
         prose: newObjectiveProse.trim(),
         formal: newObjectiveFormal.trim(),
         tags: newObjectiveTags.split(',').map((t) => t.trim()).filter(Boolean),
         domain: newObjectiveDomain.trim(),
-        extendedObjectiveBoxIds: [...relatedObjectiveBoxIds],
+        extends: [...relatedObjectiveBoxIds],
         sourceHash: '',
         tokenAmount: 1,
         mainBox: currentMainBox()
@@ -128,7 +132,7 @@
         <input id="objective-tags" class="input" bind:value={newObjectiveTags} placeholder="trading, gold, bitcoin" />
       </div>
       <div>
-        <label class="label" for="objective-formal">Formal specification <span class="text-muted-foreground font-normal">(optional, JSON)</span></label>
+        <label class="label" for="objective-formal">Formal specification <span class="text-muted-foreground font-normal">(required: the objective id is the id of the formal)</span></label>
         <FormalSpecEditor id="objective-formal" bind:value={newObjectiveFormal} schema={null} />
       </div>
 

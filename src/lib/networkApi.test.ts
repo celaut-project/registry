@@ -13,6 +13,8 @@ import {
   isNetworkDefinition,
   assessNetwork,
   ConceptKind,
+  decodeNetworkFormal,
+  networkSpecOf,
   type NetworkFormalSpec
 } from './strictDefinition';
 import {
@@ -40,7 +42,8 @@ const SPEC: NetworkFormalSpec = {
     'service-launch': 'Request a peer to launch a service.'
   }
 };
-const ACTION_NAMES = Object.keys(SPEC.actions);
+// The formal is canonical JSON: the action names are sorted by their bytes.
+const ACTION_NAMES = Object.keys(SPEC.actions).sort();
 
 // ── Full creation flow: make → encode → decode → isNetwork ───────────────────
 describe('network definition creation flow (NetworkPage path)', () => {
@@ -52,7 +55,7 @@ describe('network definition creation flow (NetworkPage path)', () => {
     expect(decoded.kind).toBe(ConceptKind.Network);
     expect(decoded.tag).toBe('network:my-net');
     expect(isNetworkDefinition(decoded)).toBe(true);
-    expect(decoded.formal).toEqual(SPEC);
+    expect(decodeNetworkFormal(decoded.formal)).toEqual(SPEC);
   });
 
   it('isNetworkDefinition returns false for a non-network kind', () => {
@@ -65,8 +68,8 @@ describe('network definition creation flow (NetworkPage path)', () => {
   it('isNetworkDefinition guards access to .formal.actions', () => {
     const def = makeNetworkDefinition('my-net', 'My network.', SPEC);
     if (isNetworkDefinition(def)) {
-      expect(def.formal.actions).toEqual(SPEC.actions);
-      expect(Object.keys(def.formal.actions)).toEqual(ACTION_NAMES);
+      expect(networkSpecOf(def)?.actions).toEqual(SPEC.actions);
+      expect(Object.keys(networkSpecOf(def)!.actions)).toEqual(ACTION_NAMES);
     } else {
       throw new Error('Expected isNetworkDefinition to be true');
     }
@@ -87,8 +90,9 @@ describe('trust framework creation flow (NetworkPage trust-framework form)', () 
     const decoded = decodeFrameworkR9(encoded);
 
     expect(decoded.actions.map((a) => a.name)).toEqual(ACTION_NAMES);
-    expect(decoded.actions[0].trust).toBe(TrustLevel.CryptoEconomic);
-    expect(decoded.actions[2].access).toBe(AccessLevel.CentralizedService);
+    const byName = Object.fromEntries(decoded.actions.map((a) => [a.name, a]));
+    expect(byName['peer-discovery'].trust).toBe(TrustLevel.CryptoEconomic);
+    expect(byName['service-launch'].access).toBe(AccessLevel.CentralizedService);
   });
 
   it('computeFrameworkScores reflects the selected trust/access levels', () => {

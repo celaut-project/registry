@@ -4,28 +4,29 @@
  * `trustFramework.ts` for the assessment half they compose into.
  *
  * A Strict Definition is an improvable, brand-free formalization of ANY concept
- * — an objective, a benchmark space, or a *network* — expressed as three fields:
+ * — an objective, a benchmark space, or a *network* — expressed as:
  *
  *   tag     a short machine key, `<kind>:<slug>` (e.g. "network:celaut-comm-domain")
  *   prose   the human-readable definition
- *   formal  a machine-checkable spec; its shape depends on the concept kind
+ *   formal  a string: the definition that a machine reads; for kind network it is the
+ *           JSON text {actions, peer_discovery, protocol}
  *
- * It is an ordinary reputation-system object and uses the EXACT standard opinion
- * register schema — nothing custom:
+ * Opinion type: descriptors/opinion_types/strict-definition.descriptor. The registers
+ * of the new reputation proof layout:
  *
- *   R4  type_nft_id    STRICT_DEFINITION_TYPE_ID
- *   R5  object_pointer EMPTY — a Strict Definition is self-contained, points at nothing
- *   R6  is_locked : Bool
- *   R7  proposition    (author ergoTree)
+ *   R4  the blake2b-256 digest of the formal of the strict-definition type
+ *   R5  the id `<type>:<digest>` of the UTF-8 bytes of the member formal (ASCII bytes)
+ *   R6  (locked, id)
+ *   R7  proposition (author ergoTree)
  *   R8  polarization : Bool
- *   R9  raw_content : utf8 (the JSON payload below)
+ *   R9  the canonical JSON {formal, kind, prose, tag}, or its digest in mode id
  *
- * A Dependency-and-Trust-Framework box then points at THIS box via its own R5
- * and carries the per-action trust/access assessment. Networks are the first
- * concept we pin down end-to-end because a service is only as trustworthy as the
- * network it talks through — the thing the nodo `Service.Network` domain models.
+ * The identity of a definition is its formal (not a box id). A Dependency-and-Trust-
+ * Framework opinion then has R5 = that id. The encoders below give the exact bytes;
+ * `src/lib/registry/core.mjs` (buildStrictDefinitionOpinion) is the one writer.
  */
 
+import { canonicalJson, parseNetworkFormal, definitionIdOf } from './registry/core.mjs';
 import type { ActionAssessment, FrameworkContent } from './trustFramework';
 
 /**
@@ -58,20 +59,43 @@ export interface NetworkFormalSpec {
   actions: Record<string, string>;
 }
 
-/** The R9 payload of a Strict Definition box (JSON, utf8). */
+/** The content (R9) of a Strict Definition. */
 export interface StrictDefinitionContent {
   kind: ConceptKind;
   /** `<kind>:<slug>` — must start with `kind`. */
   tag: string;
   prose: string;
-  /** Shape depends on `kind`; NetworkFormalSpec when kind === Network. */
-  formal: unknown;
+  /** The formal: a string. For kind network, the JSON text of `encodeNetworkFormal`. */
+  formal: string;
 }
 
 /** A Strict Definition whose concept is a network. */
 export interface NetworkDefinition extends StrictDefinitionContent {
   kind: ConceptKind.Network;
-  formal: NetworkFormalSpec;
+}
+
+/** The formal text of a network spec: canonical JSON {actions, peer_discovery, protocol}. */
+export function encodeNetworkFormal(spec: NetworkFormalSpec): string {
+  return new TextDecoder().decode(
+    canonicalJson({ actions: spec.actions, peer_discovery: spec.peerDiscovery, protocol: spec.protocol })
+  );
+}
+
+/** The network spec of a formal text, or null if it is not the network form. */
+export function decodeNetworkFormal(formal: string): NetworkFormalSpec | null {
+  const v = parseNetworkFormal(formal);
+  if (!v) return null;
+  return { protocol: v.protocol, peerDiscovery: v.peer_discovery, actions: { ...v.actions } };
+}
+
+/** The network spec of a network definition, or null. */
+export function networkSpecOf(def: StrictDefinitionContent): NetworkFormalSpec | null {
+  return def.kind === ConceptKind.Network ? decodeNetworkFormal(def.formal) : null;
+}
+
+/** The id of a definition: the id `<type>:<digest>` of the UTF-8 bytes of its formal. */
+export function strictDefinitionId(def: StrictDefinitionContent): string {
+  return definitionIdOf(def.formal);
 }
 
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -104,37 +128,41 @@ export function makeNetworkDefinition(
     kind: ConceptKind.Network,
     tag: `${ConceptKind.Network}:${slug}`,
     prose,
-    formal
+    formal: encodeNetworkFormal(formal)
   };
 }
 
 /**
- * Serialize a Strict Definition into the utf8 JSON string that goes in R9
- * (`raw_content`). `create_opinion` JSON.stringifies objects too — this is the
- * explicit form and the one the decoder round-trips.
+ * Serialize a Strict Definition into the text of its content (R9): canonical JSON
+ * {formal, kind, prose, tag}, members sorted, no white space.
  */
 export function encodeStrictDefinitionR9(def: StrictDefinitionContent): string {
   if (!def.tag.startsWith(`${def.kind}:`)) {
     throw new Error(`encodeStrictDefinitionR9: tag "${def.tag}" must start with "${def.kind}:"`);
   }
-  return JSON.stringify(def);
+  if (typeof def.formal !== 'string' || def.formal.length === 0) {
+    throw new Error('encodeStrictDefinitionR9: formal must be a string that is not empty');
+  }
+  return new TextDecoder().decode(
+    canonicalJson({ formal: def.formal, kind: def.kind, prose: def.prose, tag: def.tag })
+  );
 }
 
-/** Parse a Strict Definition box's R9 `raw_content` back into its structure. */
+/** Parse the text of a Strict Definition content back into its structure. */
 export function decodeStrictDefinitionR9(rawContent: string): StrictDefinitionContent {
   return JSON.parse(rawContent) as StrictDefinitionContent;
 }
 
-/** Type guard: is this Strict Definition about a network? */
+/** Type guard: is this Strict Definition about a network (with a formal of the network form)? */
 export function isNetworkDefinition(def: StrictDefinitionContent): def is NetworkDefinition {
-  return def.kind === ConceptKind.Network && def.formal != null;
+  return def.kind === ConceptKind.Network && networkSpecOf(def) !== null;
 }
 
 /**
  * Bridge a network definition to a Dependency-and-Trust-Framework payload: pair
  * each declared network action with the trust/access levels supplied for it. The
- * result is the FrameworkContent that becomes the DTF box's R9, with that box's
- * R5 pointing back at this definition.
+ * result is the FrameworkContent of a DTF opinion, whose R5 is the id of this
+ * definition (strictDefinitionId).
  *
  * @throws if `levels` doesn't cover exactly the definition's declared actions.
  */
@@ -142,7 +170,9 @@ export function assessNetwork(
   def: NetworkDefinition,
   levels: Record<string, Omit<ActionAssessment, 'name'>>
 ): FrameworkContent {
-  const declared = Object.keys(def.formal.actions);
+  const spec = networkSpecOf(def);
+  if (!spec) throw new Error('assessNetwork: the formal of the definition is not the network form');
+  const declared = Object.keys(spec.actions);
   const supplied = Object.keys(levels);
   const missing = declared.filter((a) => !(a in levels));
   const extra = supplied.filter((a) => !declared.includes(a));

@@ -1,51 +1,59 @@
 /**
  * API/data layer for Celaut Registry.
  * Handles chain queries, box parsing, and demo data.
+ *
+ * The live read path is `src/lib/registry/core.mjs` (shared with the MCP server): the
+ * new reputation proof layout, R4 = the digest of the formal of each opinion type
+ * (descriptors/opinion_types/), R5 = the exact object bytes, R6 = (locked, id). This
+ * module only adds the demo mode, the reputation of each profile and the content
+ * resolver of mode id (source-application FILE_SOURCE boxes).
  */
 
-import { hexToUtf8 } from './ergo/envs';
 import { get } from 'svelte/store';
 import { demoMode } from './config';
-import { fetchFileSourcesByHash } from 'source-application';
-import type { Objective, Coverage, Benchmark, Result, Descriptor, PerformanceMetric, ServiceData, ServiceMetadata } from './types';
-import { ApiError, NetworkError, ParseError } from './types';
+import { fetchFileSourcesByHash, getAllUrls } from 'source-application';
+import type {
+  Objective,
+  Coverage,
+  Benchmark,
+  Result,
+  ServiceData,
+  ServiceMetadata,
+  StrictDefinitionBox,
+  TrustFrameworkBox
+} from './types';
 import {
-  searchBoxes,
-  fetchAllProfiles,
-  fetchTypeNfts,
-  fetchProfileById,
-  calculate_reputation,
-  type ReputationProof,
-} from 'reputation-system';
-// Shared hash predicate used below by resolveServiceInfoSources / parse helpers.
-// Lives in the framework-agnostic registry core (single source of truth, shared
-// with the MCP server); re-exported so app callers can import it from '$lib/api'.
-import { looksLikeBlake2bHash, applyObjectiveInheritance as coreApplyObjectiveInheritance } from './registry/core.mjs';
-export { looksLikeBlake2bHash };
+  OPINION_TYPES,
+  TYPE,
+  blake2bHex,
+  isBlake2bId,
+  setContentResolver,
+  loadProofReputation,
+  applyObjectiveInheritance as coreApplyObjectiveInheritance,
+  loadObjectives as coreLoadObjectives,
+  loadCoverages as coreLoadCoverages,
+  loadBenchmarkCoverages as coreLoadBenchmarkCoverages,
+  loadBenchmarks as coreLoadBenchmarks,
+  loadResults as coreLoadResults,
+  loadStrictDefinitions as coreLoadStrictDefinitions,
+  loadStrictDefinition as coreLoadStrictDefinition,
+  loadTrustFrameworks as coreLoadTrustFrameworks,
+  loadServiceData as coreLoadServiceData,
+  loadServiceMetadata as coreLoadServiceMetadata
+} from './registry/core.mjs';
+import { encodeNetworkFormal } from './strictDefinition';
 
 // ── Constants ────────────────────────────────────────────────────────────────
 
 export const EXPLORER_API = 'https://api.ergoplatform.com';
 
 /**
- * Type NFT IDs.
- *
- * Single source of truth: `src/lib/registry/core.mjs` — the framework-agnostic
- * registry core shared with the MCP server. We import the ids here (and
- * re-export them for existing callers) so the app and the MCP server can never
- * drift. They are *placeholder* identifiers until real on-chain Type NFTs are
- * minted, so the chain query functions below short-circuit to `[]` meanwhile.
+ * The opinion types (name -> {id, r4Hex}). Single source of truth: the descriptor
+ * files, through `src/lib/registry/opinionTypes.generated.mjs`. No Type NFT.
  */
-import { OBJECTIVE_TYPE_ID, BENCHMARK_TYPE_ID, RESULT_TYPE_ID, COVERAGE_TYPE_ID } from './registry/core.mjs';
-export { OBJECTIVE_TYPE_ID, BENCHMARK_TYPE_ID, RESULT_TYPE_ID, COVERAGE_TYPE_ID };
-/** Strict Definition (Tag-Prose-Formal): an improvable formalization of any concept — objective, benchmark space, or network. */
-export const STRICT_DEFINITION_TYPE_ID = 'c3229193ee2e76d62c5d19d4f6a923802e6213b70e58d589d7a2d07aa19ebafe';
-/** Dependency and Trust Framework: Sigmaverse-standard KyA assessment; R5 → Strict Definition, R9 → trust/access structure. Scores derived off-chain. */
-export const DEPENDENCY_TRUST_FRAMEWORK_TYPE_ID = 'aeece0a2352363d9b232d9a21c6a32a276ab9eae3ab6cdd3fdad4f8f676637f0';
-export const SERVICE_DATA_TYPE_ID = 'fbc12d505e5e397efec69da4fb2c5200fdddcf7fbe236f47d67e9656ba015838';
-export const SERVICE_METADATA_TYPE_ID = '84f5b7a9211bf47d54fb5e395d829fea087bb7e2a9a1598c40d9eaa3f3c061bd';
+export { OPINION_TYPES, TYPE };
 
-/** Derive the architecture string from a Service Data content object. */
+/** Derive the architecture string from a decoded Service Data content object (demo data). */
 function deriveArchitecture(content: Record<string, unknown> | null | undefined): string | undefined {
   const c = content || {};
   if (c.container && typeof c.container === 'object') {
@@ -64,51 +72,6 @@ export function toHex(str: string): string {
     .join('');
 }
 
-/**
- * True if a value looks like a real on-chain hex identifier (token id, box id,
- * type NFT id). Used to gate chain queries so placeholder strings like
- * "celaut:objective:v1" don't generate malformed Explorer requests.
- */
-function isHexId(value: string): boolean {
-  return /^[0-9a-fA-F]{4,}$/.test(value);
-}
-
-/** Drain the searchBoxes async-generator into a flat array of raw boxes. */
-async function collectBoxes(
-  typeNftId: string | undefined,
-  objectPointer: string | undefined,
-  limit = 100
-): Promise<any[]> {
-  const all: any[] = [];
-  for await (const batch of searchBoxes(
-    EXPLORER_API,
-    undefined,
-    typeNftId,
-    objectPointer,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    limit
-  )) {
-    all.push(...batch);
-  }
-  return all;
-}
-
-/**
- * Parse a box's R9 JSON payload.
- *
- * The Explorer returns R9 (a Coll[Byte]) as a HEX string, so it must be
- * `hexToUtf8`-decoded before `JSON.parse` — parsing the raw hex throws and was
- * silently dropping every benchmark/coverage/result (only `parseObjectiveBox` was
- * decoding correctly). Throws on malformed JSON; callers wrap in try/catch.
- */
-function parseBoxR9(box: any): any {
-  const rendered = box?.additionalRegisters?.R9?.renderedValue || '';
-  return JSON.parse(hexToUtf8(rendered) || '');
-}
-
 /** Format a service ID for display — show truncated hash in monospace style. */
 export function formatServiceId(serviceId?: string, boxId?: string): string {
   const id = serviceId || boxId || '';
@@ -117,43 +80,51 @@ export function formatServiceId(serviceId?: string, boxId?: string): string {
   return `${id.slice(0, 8)}...${id.slice(-6)}`;
 }
 
-/** Format a source hash for display — truncated with ellipsis. */
+/** Format a source id or hash for display — truncated with ellipsis. */
 export function formatSourceHash(hash: string): string {
   if (!hash) return '';
   if (hash.length <= 16) return hash;
   return `${hash.slice(0, 8)}…${hash.slice(-8)}`;
 }
 
-function deriveProfileId(box: any, parsed: any, fallback: string): string {
-  return parsed?.profile_id || box?.assets?.[0]?.tokenId || fallback;
+/** The digest part of an id `<type>:<digest>` (or the text itself if it has no colon). */
+function digestOf(idOrDigest: string): string {
+  const at = idOrDigest.lastIndexOf(':');
+  return at >= 0 ? idOrDigest.slice(at + 1) : idOrDigest;
 }
+
+// ── Content of mode id ───────────────────────────────────────────────────────
+//
+// A box in mode id holds only the blake2b-256 digest of its content in R9. The bytes
+// come from the source-application FILE_SOURCE boxes for that digest; the core accepts
+// them only if their digest is R9.
+
+async function fetchContentByDigest(digest: string): Promise<Uint8Array | undefined> {
+  const sources = (await fetchFileSourcesByHash(digest, EXPLORER_API)) ?? [];
+  for (const source of sources) {
+    for (const url of getAllUrls(source)) {
+      try {
+        const res = await fetch(url);
+        if (!res.ok) continue;
+        const bytes = new Uint8Array(await res.arrayBuffer());
+        if (blake2bHex(bytes) === digest) return bytes;
+      } catch {
+        // Try the next URL.
+      }
+    }
+  }
+  return undefined;
+}
+
+setContentResolver(fetchContentByDigest);
 
 // ── Reputation Hydration ─────────────────────────────────────────────────────
 //
-// Reputation is computed from the profile's reputation proof via `calculate_reputation`
-// from `reputation-system` — i.e. the burned value sacrificed against the
-// profile_id (token_id of the reputation proof). We fetch every profile once
-// (bulk via `fetchAllProfiles`) and cache the resulting Map<token_id, proof>
-// for fast lookup during hydration. The library doesn't re-export
-// `fetchProfileById` from its package entry, so a bulk-then-cache approach
-// is what's available to us.
+// The reputation of a profile is the ERG held by the boxes of its proof token in the
+// new contract (core.loadProofReputation). The old library's fetchProfileById /
+// calculate_reputation read the old contract, so they are not used.
 
-let profileMapPromise: Promise<Map<string, ReputationProof>> | null = null;
-
-async function loadProfileMap(): Promise<Map<string, ReputationProof>> {
-  if (!profileMapPromise) {
-    profileMapPromise = (async () => {
-      try {
-        const availableTypes = await fetchTypeNfts(EXPLORER_API);
-        const profiles = await fetchAllProfiles(EXPLORER_API, null, undefined, availableTypes);
-        return new Map(profiles.map((p) => [p.token_id, p]));
-      } catch {
-        return new Map();
-      }
-    })();
-  }
-  return profileMapPromise;
-}
+const reputationCache = new Map<string, Promise<number>>();
 
 /**
  * Hydrate `.reputation` on a list of entities that have a `profileId`.
@@ -163,21 +134,20 @@ async function loadProfileMap(): Promise<Map<string, ReputationProof>> {
 export async function hydrateReputations<T extends { profileId: string; reputation?: number }>(
   entities: T[],
 ): Promise<T[]> {
-  if (entities.length === 0) return entities;
   for (const e of entities) {
-    const proof = await fetchProfileById(EXPLORER_API, e.profileId);
-    e.reputation = proof ? calculate_reputation(proof) : 0;
-    console.log("Hydrated reputation for", e.profileId, ":", e.reputation);
-    if (e.reputation === 0) {
-      console.log(proof);
+    let p = reputationCache.get(e.profileId);
+    if (!p) {
+      p = loadProofReputation(e.profileId, EXPLORER_API).catch(() => 0);
+      reputationCache.set(e.profileId, p);
     }
+    e.reputation = await p;
   }
   return entities;
 }
 
-/** Clear the cached profile map. Useful for forcing fresh reputation lookups. */
+/** Clear the cached reputations. Useful for forcing fresh reputation lookups. */
 export function clearProfileCache(): void {
-  profileMapPromise = null;
+  reputationCache.clear();
 }
 
 function demoProfileId(seed: string): string {
@@ -236,6 +206,8 @@ function enrichDemoObjectives(rawObjectives: DemoObjectiveInput[]): Objective[] 
     const objectiveProfileId = demoProfileId(`objective-${objectiveIndex + 1}-${objective.boxId}`);
 
     return {
+      // Demo data: the demo key is the objective id (live data uses the id of the formal).
+      id: objective.id ?? objective.boxId,
       boxId: objective.boxId,
       profileId: objectiveProfileId,
       name: objective.name ?? 'Unnamed Objective',
@@ -243,7 +215,7 @@ function enrichDemoObjectives(rawObjectives: DemoObjectiveInput[]): Objective[] 
       formal: objective.formal ?? '',
       tags: objective.tags ?? [],
       domain: objective.domain ?? '',
-      extendedObjectiveBoxIds: objective.extendedObjectiveBoxIds ?? [],
+      extends: objective.extends ?? [],
       sourceHash: objective.sourceHash,
       reputation: demoReputationFor(objectiveProfileId),
       resultCount: 0, // computed below
@@ -261,7 +233,7 @@ function enrichDemoObjectives(rawObjectives: DemoObjectiveInput[]): Objective[] 
         return {
           id: benchmark.id,
           profileId: benchmarkProfileId,
-          objectiveBoxId: objective.boxId,
+          objectiveId: objective.id ?? objective.boxId,
           name: benchmark.name,
           description: benchmark.description,
           caseDescriptors: benchmark.caseDescriptors,
@@ -303,419 +275,129 @@ function enrichDemoObjectives(rawObjectives: DemoObjectiveInput[]): Objective[] 
     return objective;
   });
 }
-// ── Box Parsing ──────────────────────────────────────────────────────────────
-
-/** Parse a raw Explorer box into an Objective, or null if unparseable. */
-export function parseObjectiveBox(box: any): Objective | null {
-  try {
-    const rawValue = box.additionalRegisters?.R9?.renderedValue || '';
-    const potentialString = hexToUtf8(rawValue);
-    let parsed: any = {};
-    if (potentialString) {
-      try {
-          parsed = JSON.parse(potentialString);
-      } catch {
-          parsed = potentialString;
-      }
-    }
-    const profileId = deriveProfileId(box, parsed, box.boxId);
-    return {
-      boxId: box.boxId,
-      profileId,
-      name: parsed.name || 'Unnamed Objective',
-      prose: parsed.prose || '',
-      formal: parsed.formal || '',
-      tags: parsed.tags || [],
-      domain: parsed.domain || '',
-      extendedObjectiveBoxIds: parsed.extended_objective_boxes || [],
-      coverages: [],
-      benchmarks: [],
-      resultCount: 0,
-      reputation: 0,
-      // Lightweight load: relations are empty until hydrateObjective() fetches them.
-      // Mark the un-hydrated state explicitly so the detail view can hide its
-      // benchmark/service-solution counters (which would otherwise read a
-      // misleading 0) until the real, populated arrays are available.
-      __hydrated: false,
-      // Ergo boxes expose creationHeight; settlement/inclusion are fallbacks
-      // when an explorer payload omits it. Drives canonical relationship topic
-      // ordering (newer objective first in `{newer_objective}_{older_objective}`).
-      creationHeight:
-        box.creationHeight ?? box.settlementHeight ?? box.inclusionHeight ?? 0
-    };
-  } catch {
-    return null;
-  }
-}
-
 // ── Chain Queries ────────────────────────────────────────────────────────────
 
 /**
- * Load objectives from the Ergo blockchain.
- *
- * Delegates to `searchBoxes` from reputation-system (which hits the correct
- * `/api/v1/boxes/unspent/search` endpoint with properly Sigma-serialized
- * registers — the old hand-rolled payload here was returning HTTP 400). If
- * `OBJECTIVE_TYPE_ID` is still a placeholder string (not real hex), we skip the
- * query and return [] so live mode shows the empty state instead of erroring.
+ * Load objectives from the Ergo blockchain: one per objective id (the id of its
+ * formal), with the opinions of many publishers grouped and weighed.
  */
 export async function loadObjectives(): Promise<Objective[]> {
-  if (!isHexId(OBJECTIVE_TYPE_ID)) return [];
-  const boxes = await collectBoxes(OBJECTIVE_TYPE_ID, undefined);
-  const objectives = boxes.map(parseObjectiveBox).filter(Boolean) as Objective[];
+  const raw = await coreLoadObjectives(EXPLORER_API);
+  const objectives: Objective[] = raw.map((o: any) => ({
+    id: o.id,
+    boxId: o.boxId,
+    profileId: o.profileId,
+    name: o.name,
+    prose: o.prose,
+    formal: o.formal,
+    tags: o.tags,
+    domain: o.domain,
+    extends: o.extends,
+    sourceHash: o.source,
+    weight: o.weight,
+    opinions: o.opinions,
+    mode: o.mode,
+    coverages: [],
+    benchmarks: [],
+    resultCount: 0,
+    reputation: 0,
+    // Lightweight load: relations are empty until hydrateObjective() fetches them.
+    __hydrated: false,
+    creationHeight: o.creationHeight
+  }));
   await hydrateReputations(objectives);
   return applyObjectiveInheritance(objectives);
 }
 
 /**
- * Load *objective* coverages for a given objective box ID.
- *
- * An objective coverage is a service that addresses/solves the objective. A service can
- * become an objective coverage in two ways:
- *  1. Directly — a Coverage box (COVERAGE_TYPE_ID) pointing at the objective.
- *  2. Indirectly — by appearing as the `service_id` of a Result submitted
- *     against a Benchmark of this objective. Submitting a result demonstrably
- *     proves the service solves the objective, so it counts as an objective coverage.
- *
- * NOTE: this is deliberately different from `loadBenchmarkCoverages`, which
- * lists benchmark *runners* — a Result's service is an objective *solution*, never a
- * benchmark runner, so it is derived here but NOT there.
- *
- * Both sources are merged; direct coverages win, deduped by serviceId.
+ * Load *objective* coverages for a given objective id: objective-coverage opinions
+ * (one per service, weighed) plus the services of positive results of its benchmarks.
+ * Benchmark runners are a different type (see `loadBenchmarkCoverages`).
  */
-export async function loadCoverages(objectiveBoxId: string): Promise<Coverage[]> {
-  if (!isHexId(COVERAGE_TYPE_ID) || !isHexId(objectiveBoxId)) return [];
-  const boxes = await collectBoxes(COVERAGE_TYPE_ID, objectiveBoxId);
-  const direct = boxes
-    .map((box: any) => {
-      try {
-        const parsed = parseBoxR9(box);
-        const profileId = deriveProfileId(box, parsed, box.boxId);
-        return {
-          boxId: box.boxId,
-          profileId,
-          serviceId: parsed.service_id || undefined,
-          reputation: 0
-        } as Coverage;
-      } catch {
-        return null;
-      }
-    })
-    .filter(Boolean) as Coverage[];
-  await hydrateReputations(direct);
-
-  // Indirect objective coverages: results → benchmarks → this objective.
-  const benchmarks = await loadBenchmarks(objectiveBoxId);
-  const resultLists = await Promise.all(benchmarks.map((b) => loadResults(b.id)));
-  const results = resultLists.flat();
-
-  // Merge, deduping by serviceId. Direct coverages win; coverages without a
-  // serviceId are kept as-is (nothing to dedupe on).
-  const seenServiceIds = new Set<string>();
-  const merged: Coverage[] = [];
-  for (const coverage of direct) {
-    if (coverage.serviceId) {
-      if (seenServiceIds.has(coverage.serviceId)) continue;
-      seenServiceIds.add(coverage.serviceId);
-    }
-    merged.push(coverage);
-  }
-  for (const result of results) {
-    const serviceId = result.serviceId;
-    if (!serviceId || seenServiceIds.has(serviceId)) continue;
-    seenServiceIds.add(serviceId);
-    merged.push({
-      boxId: result.id,
-      profileId: result.profileId,
-      serviceId,
-      reputation: result.reputation ?? 0
-    } as Coverage);
-  }
-
-  return merged;
+export async function loadCoverages(objectiveId: string): Promise<Coverage[]> {
+  const coverages = (await coreLoadCoverages(objectiveId, EXPLORER_API)) as Coverage[];
+  await hydrateReputations(coverages);
+  return coverages;
 }
 
-/**
- * Load coverages that target a Benchmark (object pointer = benchmarkId).
- *
- * Only explicit Coverage boxes published against the benchmark id count. A
- * service that submitted a Result to this benchmark is an objective *solution*
- * (ranked in Results), not a benchmark *runner*, so it is deliberately NOT
- * derived into the coverage list — the two are different purposes.
- */
+/** Load the services that run a Benchmark (benchmark-runner opinions). */
 export async function loadBenchmarkCoverages(benchmarkId: string): Promise<Coverage[]> {
-  if (!isHexId(COVERAGE_TYPE_ID) || !isHexId(benchmarkId)) return [];
-  const boxes = await collectBoxes(COVERAGE_TYPE_ID, benchmarkId);
-  const direct = boxes
-    .map((box: any) => {
-      try {
-        const parsed = parseBoxR9(box);
-        const profileId = deriveProfileId(box, parsed, box.boxId);
-        return {
-          boxId: box.boxId,
-          profileId,
-          serviceId: parsed.service_id || undefined,
-          benchmarkId,
-          reputation: 0
-        } as Coverage;
-      } catch {
-        return null;
-      }
-    })
-    .filter(Boolean) as Coverage[];
-  await hydrateReputations(direct);
-
-  const seenServiceIds = new Set<string>();
-  const merged: Coverage[] = [];
-  for (const coverage of direct) {
-    if (coverage.serviceId) {
-      if (seenServiceIds.has(coverage.serviceId)) continue;
-      seenServiceIds.add(coverage.serviceId);
-    }
-    merged.push(coverage);
-  }
-
-  return merged;
+  const runners = (await coreLoadBenchmarkCoverages(benchmarkId, EXPLORER_API)) as Coverage[];
+  await hydrateReputations(runners);
+  return runners;
 }
 
-/**
- * Normalize a raw on-chain `case_descriptors` entry into the UI's
- * `{ name, description }` shape. The canonical Type-NFT schema and the app's
- * own writer agree on these keys, but defensively coerces bare-string entries
- * (`"doc_length"`) and alternate keys so a descriptor authored by external
- * tooling still renders instead of surfacing as `undefined`.
- */
-function normalizeDescriptor(raw: any): Descriptor {
-  if (typeof raw === 'string') return { name: raw, description: '' };
-  return {
-    name: String(raw?.name ?? raw?.key ?? raw?.label ?? ''),
-    description: String(raw?.description ?? raw?.desc ?? '')
-  };
-}
-
-/**
- * Normalize a raw on-chain `performance_metrics` entry. Critically, the
- * canonical benchmark Type-NFT schema declares the direction flag as
- * snake_case `higher_is_better`, while this app's writer emits camelCase
- * `higherIsBetter`. Reading either keeps `higherIsBetter` defined — without
- * this, metrics published against the canonical schema lose their direction
- * (undefined), breaking both the ↑/↓ UI hint and the sign of the z-score
- * normalization in scoring.ts.
- */
-function normalizeMetric(raw: any): PerformanceMetric {
-  if (typeof raw === 'string') return { name: raw, description: '', higherIsBetter: true };
-  const dir = raw?.higherIsBetter ?? raw?.higher_is_better;
-  return {
-    name: String(raw?.name ?? raw?.key ?? raw?.label ?? ''),
-    description: String(raw?.description ?? raw?.desc ?? ''),
-    higherIsBetter: dir === undefined ? true : Boolean(dir)
-  };
-}
-
-/** Load benchmarks for a given objective box ID. */
-export async function loadBenchmarks(objectiveBoxId: string): Promise<Benchmark[]> {
-  if (!isHexId(BENCHMARK_TYPE_ID) || !isHexId(objectiveBoxId)) return [];
-  const boxes = await collectBoxes(BENCHMARK_TYPE_ID, objectiveBoxId);
-  console.log("Benchmark boxes:", boxes);
-  const benchmarks = boxes
-    .map((box: any) => {
-      try {
-        const parsed = parseBoxR9(box);
-        const profileId = deriveProfileId(box, parsed, box.boxId);
-        return {
-          id: box.boxId,
-          profileId,
-          objectiveBoxId,
-          name: parsed.name || 'Unnamed Benchmark',
-          description: parsed.description || '',
-          caseDescriptors: Array.isArray(parsed.case_descriptors)
-            ? parsed.case_descriptors.map(normalizeDescriptor)
-            : [],
-          performanceMetrics: Array.isArray(parsed.performance_metrics)
-            ? parsed.performance_metrics.map(normalizeMetric)
-            : [],
-          results: [],
-          coverages: [],
-          sourceHash: parsed.source_hash,
-          reputation: 0
-        } as Benchmark;
-      } catch {
-        return null;
-      }
-    })
-    .filter(Boolean) as Benchmark[];
+/** Load benchmarks for a given objective id. */
+export async function loadBenchmarks(objectiveId: string): Promise<Benchmark[]> {
+  const raw = await coreLoadBenchmarks(objectiveId, EXPLORER_API);
+  const benchmarks: Benchmark[] = raw.map((b: any) => ({
+    ...b,
+    sourceHash: b.source,
+    results: [],
+    coverages: [],
+    reputation: 0
+  }));
   await hydrateReputations(benchmarks);
   return benchmarks;
 }
 
-/** Load results for a given benchmark ID. */
-export async function loadResults(benchmarkId: string): Promise<Result[]> {
-  if (!isHexId(RESULT_TYPE_ID) || !isHexId(benchmarkId)) return [];
-  const boxes = await collectBoxes(RESULT_TYPE_ID, benchmarkId);
-  const results = boxes
-    .map((box: any) => {
-      try {
-        const parsed = parseBoxR9(box);
-        const profileId = deriveProfileId(box, parsed, box.boxId);
-        const rawCases = Array.isArray(parsed.data) ? parsed.data : [];
-        const data = rawCases.map((c: any) => ({
-          caseMeta: Array.isArray(c?.case_meta) ? c.case_meta.map(Number) : [],
-          metricsValues: Array.isArray(c?.metrics_values) ? c.metrics_values.map(Number) : []
-        }));
-        return {
-          id: box.boxId,
-          profileId,
-          benchmarkId: benchmarkId,
-          serviceId: parsed.service_id || '',
-          data,
-          notes: parsed.notes || '',
-          timestamp: parsed.timestamp || 0,
-          sourceHash: parsed.source_hash,
-          reputation: 0
-        } as Result;
-      } catch {
-        return null;
-      }
-    })
-    .filter(Boolean) as Result[];
+/**
+ * Load results for a given benchmark id. With the benchmark, a case whose lengths do
+ * not match its case descriptors and metrics is dropped.
+ */
+export async function loadResults(benchmarkId: string, benchmark?: Benchmark): Promise<Result[]> {
+  const raw = await coreLoadResults(benchmarkId, EXPLORER_API, { benchmark });
+  const results: Result[] = raw.map((r: any) => ({ ...r, sourceHash: r.source, reputation: 0 }));
   await hydrateReputations(results);
   return results;
 }
 
 // ── Strict Definitions & Trust Frameworks ────────────────────────────────────
 
-import type { StrictDefinitionBox, TrustFrameworkBox } from './types';
-import { decodeStrictDefinitionR9 } from './strictDefinition';
-import { decodeFrameworkR9 } from './trustFramework';
-
-function parseStrictDefinitionBox(box: any): StrictDefinitionBox | null {
-  try {
-    const rendered = box?.additionalRegisters?.R9?.renderedValue || '';
-    const rawContent = hexToUtf8(rendered) || '';
-    if (!rawContent) return null;
-    const content = decodeStrictDefinitionR9(rawContent);
-    const profileId = deriveProfileId(box, content, box.boxId);
-    return { boxId: box.boxId, profileId, content, reputation: 0 };
-  } catch {
-    return null;
-  }
-}
-
-function parseTrustFrameworkBox(box: any): TrustFrameworkBox | null {
-  try {
-    const rendered = box?.additionalRegisters?.R9?.renderedValue || '';
-    const rawContent = hexToUtf8(rendered) || '';
-    if (!rawContent) return null;
-    const fw = decodeFrameworkR9(rawContent);
-    const strictDefinitionBoxId =
-      box?.additionalRegisters?.R5?.renderedValue
-        ? hexToUtf8(box.additionalRegisters.R5.renderedValue) || ''
-        : (box?.additionalRegisters?.R5?.serializedValue || '');
-    const profileId = deriveProfileId(box, {}, box.boxId);
-    return {
-      boxId: box.boxId,
-      profileId,
-      strictDefinitionBoxId,
-      actions: fw.actions,
-      reputation: 0
-    };
-  } catch {
-    return null;
-  }
-}
-
-/** Load all Strict Definition boxes from the chain. */
+/** Load all Strict Definitions, one per definition id (the id of its formal). */
 export async function loadStrictDefinitions(): Promise<StrictDefinitionBox[]> {
   if (get(demoMode)) return getDemoStrictDefinitions();
-  if (!isHexId(STRICT_DEFINITION_TYPE_ID)) return [];
-  const boxes = await collectBoxes(STRICT_DEFINITION_TYPE_ID, undefined);
-  const items = boxes.map(parseStrictDefinitionBox).filter(Boolean) as StrictDefinitionBox[];
+  const items = (await coreLoadStrictDefinitions(EXPLORER_API)).map((d: any) => ({ ...d, reputation: 0 })) as StrictDefinitionBox[];
   await hydrateReputations(items);
   return items;
 }
 
-/** Load a single Strict Definition box by its box ID. */
-export async function loadStrictDefinition(boxId: string): Promise<StrictDefinitionBox | null> {
-  if (!isHexId(STRICT_DEFINITION_TYPE_ID) || !isHexId(boxId)) return null;
+/** Load one Strict Definition by its id (a search by R5, not a box lookup). */
+export async function loadStrictDefinition(definitionId: string): Promise<StrictDefinitionBox | null> {
+  if (get(demoMode)) return getDemoStrictDefinitions().find((d) => d.id === definitionId) ?? null;
+  if (!isBlake2bId(definitionId)) return null;
   try {
-    const res = await fetch(`${EXPLORER_API}/api/v1/boxes/${boxId}`);
-    if (!res.ok) return null;
-    const box = await res.json();
-    const item = parseStrictDefinitionBox(box);
-    if (!item) return null;
-    const hydrated = await hydrateReputations([item]);
-    return hydrated[0] ?? null;
+    const d = await coreLoadStrictDefinition(definitionId, EXPLORER_API);
+    if (!d) return null;
+    const [item] = await hydrateReputations([{ ...d, reputation: 0 } as StrictDefinitionBox]);
+    return item ?? null;
   } catch {
     return null;
   }
 }
 
-/** Load Dependency Trust Framework boxes pointing at the given Strict Definition box. */
-export async function loadTrustFrameworks(strictDefBoxId: string): Promise<TrustFrameworkBox[]> {
-  if (get(demoMode)) return getDemoTrustFrameworks(strictDefBoxId);
-  if (!isHexId(DEPENDENCY_TRUST_FRAMEWORK_TYPE_ID) || !isHexId(strictDefBoxId)) return [];
-  const boxes = await collectBoxes(DEPENDENCY_TRUST_FRAMEWORK_TYPE_ID, strictDefBoxId);
-  const items = boxes.map(parseTrustFrameworkBox).filter(Boolean) as TrustFrameworkBox[];
+/** Load the Dependency Trust Frameworks of a network Strict Definition (R5 = its id). */
+export async function loadTrustFrameworks(definitionId: string): Promise<TrustFrameworkBox[]> {
+  if (get(demoMode)) return getDemoTrustFrameworks(definitionId);
+  const definition = await coreLoadStrictDefinition(definitionId, EXPLORER_API);
+  const items = (await coreLoadTrustFrameworks(definitionId, EXPLORER_API, { definition })).map((f: any) => ({
+    ...f,
+    reputation: 0
+  })) as TrustFrameworkBox[];
   await hydrateReputations(items);
   return items;
 }
 
 // ── Service info (metadata + data) ─────────────────────────────────────────────
 //
-// Both types are opinion boxes keyed by service id (R5). Their R9 carries a
-// fragment of the service's celaut specification, in one of two modes:
-//   - inline : R9 is a JSON spec fragment carried directly on-chain.
-//   - source : R9 is a bare blake2b256 hash; the full fragment lives off-chain in
-//     `sources`, resolved via the source-application registry (looksLikeBlake2bHash
-//     is how we detect this mode — simply "the payload is a hash string").
-// This lets the objectives UI show a service's api/network/architecture/name without
-// downloading the whole service.
+// Both types are opinions about a service id (R5 = the ASCII bytes of `<type>:<digest>`).
+// The mode is R6.id: inline (R9 = the content) or id (R9 = the blake2b-256 digest of
+// the content, resolved through source-application FILE_SOURCE boxes).
 
-/** Decode a Service* box R9 into `{ mode, sourceHash?, content }`. */
-function parseServiceInfoBox(box: any): { mode: 'inline' | 'source'; sourceHash?: string; content: any } {
-  const rendered = box?.additionalRegisters?.R9?.renderedValue || '';
-  const decoded = (hexToUtf8(rendered) || '').trim();
-  if (looksLikeBlake2bHash(decoded)) return { mode: 'source', sourceHash: decoded, content: {} };
-  let content: any = {};
-  try {
-    content = decoded ? JSON.parse(decoded) : {};
-  } catch {
-    content = {};
-  }
-  if (typeof content === 'string' && looksLikeBlake2bHash(content)) {
-    return { mode: 'source', sourceHash: content.trim(), content: {} };
-  }
-  return { mode: 'inline', sourceHash: undefined, content: content && typeof content === 'object' ? content : {} };
-}
-
-/** Load the functional spec (architecture / api / network) for a service id. */
+/** Load the service-data opinions (a serialized celaut.Service fragment) for a service id. */
 export async function loadServiceData(serviceId: string): Promise<ServiceData[]> {
   if (get(demoMode)) return getDemoServiceData(serviceId);
-  if (!isHexId(SERVICE_DATA_TYPE_ID) || !isHexId(serviceId)) return [];
-  const boxes = await collectBoxes(SERVICE_DATA_TYPE_ID, serviceId);
-  const items = boxes
-    .map((box: any) => {
-      try {
-        const info = parseServiceInfoBox(box);
-        const c = info.content;
-        return {
-          boxId: box.boxId,
-          profileId: deriveProfileId(box, c, box.boxId),
-          serviceId,
-          mode: info.mode,
-          sourceHash: info.sourceHash,
-          content: c,
-          container: c.container && typeof c.container === 'object' ? c.container : undefined,
-          api: c.api,
-          network: c.network,
-          architecture: deriveArchitecture(c),
-          reputation: 0
-        } as ServiceData;
-      } catch {
-        return null;
-      }
-    })
-    .filter(Boolean) as ServiceData[];
+  const items = (await coreLoadServiceData(serviceId, EXPLORER_API)).map((d: any) => ({ ...d, reputation: 0 })) as ServiceData[];
   await hydrateReputations(items);
   return items;
 }
@@ -723,44 +405,20 @@ export async function loadServiceData(serviceId: string): Promise<ServiceData[]>
 /** Load the descriptive metadata (name / description / tags) for a service id. */
 export async function loadServiceMetadata(serviceId: string): Promise<ServiceMetadata[]> {
   if (get(demoMode)) return getDemoServiceMetadata(serviceId);
-  if (!isHexId(SERVICE_METADATA_TYPE_ID) || !isHexId(serviceId)) return [];
-  const boxes = await collectBoxes(SERVICE_METADATA_TYPE_ID, serviceId);
-  const items = boxes
-    .map((box: any) => {
-      try {
-        const info = parseServiceInfoBox(box);
-        const c = info.content;
-        return {
-          boxId: box.boxId,
-          profileId: deriveProfileId(box, c, box.boxId),
-          serviceId,
-          mode: info.mode,
-          sourceHash: info.sourceHash,
-          content: c,
-          name: typeof c.name === 'string' ? c.name : undefined,
-          description: typeof c.description === 'string' ? c.description : undefined,
-          tags: Array.isArray(c.tags) ? c.tags : undefined,
-          reputation: 0
-        } as ServiceMetadata;
-      } catch {
-        return null;
-      }
-    })
-    .filter(Boolean) as ServiceMetadata[];
+  const items = (await coreLoadServiceMetadata(serviceId, EXPLORER_API)).map((d: any) => ({ ...d, reputation: 0 })) as ServiceMetadata[];
   await hydrateReputations(items);
   return items;
 }
 
 /**
- * Resolve the off-chain content a `source`-mode Service* box points to (its R9
- * blake2b256 hash) by looking the hash up in the source-application registry.
- * Returns the matching source entries (URLs); the caller fetches + parses the
- * referenced content. Empty array when the hash is malformed or has no sources.
+ * The source-application FILE_SOURCE entries for a content digest (mode id) or a
+ * source id `<type>:<digest>`. Empty when nothing is found.
  */
-export async function resolveServiceInfoSources(sourceHash: string) {
-  if (!looksLikeBlake2bHash(sourceHash)) return [];
+export async function resolveServiceInfoSources(digestOrId: string) {
+  const digest = digestOf(digestOrId);
+  if (!/^[0-9a-f]{64}$/.test(digest)) return [];
   try {
-    return (await fetchFileSourcesByHash(EXPLORER_API, sourceHash)) ?? [];
+    return (await fetchFileSourcesByHash(digest, EXPLORER_API)) ?? [];
   } catch {
     return [];
   }
@@ -772,6 +430,7 @@ export async function resolveServiceInfoSources(sourceHash: string) {
 function getDemoStrictDefinitions(): StrictDefinitionBox[] {
   const defs: StrictDefinitionBox[] = [
     {
+      id: 'demo-strictdef-001',
       boxId: 'demo-strictdef-001',
       profileId: demoProfileId('strictdef-celaut-comm'),
       content: {
@@ -779,7 +438,7 @@ function getDemoStrictDefinitions(): StrictDefinitionBox[] {
         tag: 'network:celaut-comm-domain',
         prose:
           'The native celaut communication domain — gRPC over the celaut-v1 protocol. Services that carry this network descriptor accept celaut calls via the gRPC transport stack and resolve peers through environment-variable injection provided by the nodo executor.',
-        formal: {
+        formal: encodeNetworkFormal({
           protocol: 'grpc/celaut-v1',
           peerDiscovery: 'environment_variable',
           actions: {
@@ -787,11 +446,12 @@ function getDemoStrictDefinitions(): StrictDefinitionBox[] {
             receive_response: 'Accept and decode the unary gRPC response returned by the peer.',
             stream_data: 'Open a bidirectional gRPC stream to exchange a sequence of messages with a peer.'
           }
-        }
+        })
       },
       reputation: demoReputationFor(demoProfileId('strictdef-celaut-comm'))
     },
     {
+      id: 'demo-strictdef-002',
       boxId: 'demo-strictdef-002',
       profileId: demoProfileId('strictdef-ergo-explorer'),
       content: {
@@ -799,7 +459,7 @@ function getDemoStrictDefinitions(): StrictDefinitionBox[] {
         tag: 'network:ergo-explorer-rest',
         prose:
           'The public Ergo Explorer REST API (api.ergoplatform.com). Services that reference this network make outbound HTTPS requests to the Explorer for box lookups, transaction broadcasting, and chain state queries. Peer discovery is static (the well-known base URL).',
-        formal: {
+        formal: encodeNetworkFormal({
           protocol: 'https/rest-json',
           peerDiscovery: 'static',
           actions: {
@@ -807,11 +467,12 @@ function getDemoStrictDefinitions(): StrictDefinitionBox[] {
             broadcast_tx: 'Submit a signed transaction to the network through the Explorer endpoint.',
             get_block_info: 'Read block headers and chain state (height, difficulty) from the Explorer.'
           }
-        }
+        })
       },
       reputation: demoReputationFor(demoProfileId('strictdef-ergo-explorer'))
     },
     {
+      id: 'demo-strictdef-003',
       boxId: 'demo-strictdef-003',
       profileId: demoProfileId('strictdef-ipfs-content'),
       content: {
@@ -819,7 +480,7 @@ function getDemoStrictDefinitions(): StrictDefinitionBox[] {
         tag: 'network:ipfs-content-addressing',
         prose:
           'IPFS content-addressed networking. Services that reference this network fetch or publish blobs by CID using the IPFS DHT. Celaut uses IPFS hashes as service identifiers, so any service that resolves its own binary this way participates in this network.',
-        formal: {
+        formal: encodeNetworkFormal({
           protocol: 'ipfs/bitswap',
           peerDiscovery: 'dht',
           actions: {
@@ -827,7 +488,7 @@ function getDemoStrictDefinitions(): StrictDefinitionBox[] {
             publish_content: 'Pin and announce a blob to the DHT so other peers can resolve it by CID.',
             resolve_cid: 'Look up which peers can serve a given CID through the IPFS DHT.'
           }
-        }
+        })
       },
       reputation: demoReputationFor(demoProfileId('strictdef-ipfs-content'))
     }
@@ -842,7 +503,7 @@ function getDemoTrustFrameworks(strictDefBoxId: string): TrustFrameworkBox[] {
     'demo-strictdef-001': {
       boxId: 'demo-dtf-001',
       profileId: demoProfileId('dtf-celaut-comm'),
-      strictDefinitionBoxId: 'demo-strictdef-001',
+      definitionId: 'demo-strictdef-001',
       actions: [
         { name: 'send_request',     trust: 1, access: 1 },
         { name: 'receive_response', trust: 1, access: 1 },
@@ -853,7 +514,7 @@ function getDemoTrustFrameworks(strictDefBoxId: string): TrustFrameworkBox[] {
     'demo-strictdef-002': {
       boxId: 'demo-dtf-002',
       profileId: demoProfileId('dtf-ergo-explorer'),
-      strictDefinitionBoxId: 'demo-strictdef-002',
+      definitionId: 'demo-strictdef-002',
       actions: [
         { name: 'query_boxes',    trust: 2, access: 2 },
         { name: 'broadcast_tx',   trust: 1, access: 2 },
@@ -864,7 +525,7 @@ function getDemoTrustFrameworks(strictDefBoxId: string): TrustFrameworkBox[] {
     'demo-strictdef-003': {
       boxId: 'demo-dtf-003',
       profileId: demoProfileId('dtf-ipfs'),
-      strictDefinitionBoxId: 'demo-strictdef-003',
+      definitionId: 'demo-strictdef-003',
       actions: [
         { name: 'fetch_content',   trust: 1, access: 1 },
         { name: 'publish_content', trust: 2, access: 1 },
@@ -905,8 +566,8 @@ function getDemoServiceData(serviceId: string): ServiceData[] {
       architecture: 'aarch64'
     },
     'QmW9xK3pNfD4VyL8tB2mRa6jUc5gYe1h4': {
-      mode: 'source',
-      sourceHash: 'a1b2c3d4e5f6789012345678901234567890123456789012345678901234abcd',
+      mode: 'id',
+      contentDigest: 'a1b2c3d4e5f6789012345678901234567890123456789012345678901234abcd',
       content: {}
     }
   };
@@ -982,7 +643,7 @@ function getDemoServiceMetadata(serviceId: string): ServiceMetadata[] {
  */
 function singleMetricBenchmark(opts: {
   id: string;
-  objectiveBoxId: string;
+  objectiveId: string;
   name: string;
   description: string;
   metricName: string;
@@ -995,7 +656,7 @@ function singleMetricBenchmark(opts: {
   return {
     id: opts.id,
     profileId: '', // filled in by enrichDemoObjectives
-    objectiveBoxId: opts.objectiveBoxId,
+    objectiveId: opts.objectiveId,
     name: opts.name,
     description: opts.description,
     caseDescriptors: [],
@@ -1031,7 +692,7 @@ export function getDemoObjectives(): Objective[] {
       prose: 'Maximize risk-adjusted returns on the XAU/BTC pair using on-chain verifiable strategies. Agents must demonstrate consistent alpha generation across bull and bear regimes with transparent position tracking.',
       tags: ['trading', 'gold', 'bitcoin', 'risk-management'],
       domain: 'finance',
-      extendedObjectiveBoxIds: [],
+      extends: [],
       sourceHash: 'a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2',
       coverages: [
         { boxId: 'cov-001', serviceId: 'QmXf39bC4F7dNK2PwAjQgHh1Vy8cZ9b2a' },
@@ -1040,7 +701,7 @@ export function getDemoObjectives(): Objective[] {
       benchmarks: [
         singleMetricBenchmark({
           id: 'bench-001',
-          objectiveBoxId: 'demo-001',
+          objectiveId: 'demo-001',
           name: 'Sharpe Ratio (30d rolling)',
           description: 'Measures risk-adjusted return over a 30-day rolling window. Higher Sharpe ratios indicate better risk-adjusted performance.',
           metricName: 'sharpe_ratio',
@@ -1059,7 +720,7 @@ export function getDemoObjectives(): Objective[] {
         }),
         singleMetricBenchmark({
           id: 'bench-002',
-          objectiveBoxId: 'demo-001',
+          objectiveId: 'demo-001',
           name: 'Max Drawdown',
           description: 'Maximum observed loss from peak to trough. Lower is better — measures worst-case risk.',
           metricName: 'max_drawdown_pct',
@@ -1080,14 +741,14 @@ export function getDemoObjectives(): Objective[] {
       prose: 'Gold-Bitcoin pair trading optimization with focus on low-latency execution and MEV protection. Targets sub-second arbitrage across centralized and decentralized venues.',
       tags: ['trading', 'gold', 'bitcoin', 'arbitrage', 'mev'],
       domain: 'finance',
-      extendedObjectiveBoxIds: ['demo-001'],
+      extends: ['demo-001'],
       coverages: [
         { boxId: 'cov-010', serviceId: 'QmJ5wN8kFpL3VyR2tC7mXq9eDf4bZa6h3' }
       ],
       benchmarks: [
         singleMetricBenchmark({
           id: 'bench-010',
-          objectiveBoxId: 'demo-001b',
+          objectiveId: 'demo-001b',
           name: 'Execution Latency',
           description: 'Average order execution latency in milliseconds. Lower is better.',
           metricName: 'latency_ms',
@@ -1108,7 +769,7 @@ export function getDemoObjectives(): Objective[] {
       prose: 'Sort and classify UTXOs by satoshi value for optimal fee management. Agents should minimize transaction costs while maintaining privacy guarantees through intelligent UTXO selection and consolidation.',
       tags: ['utxo', 'optimization', 'fees', 'privacy'],
       domain: 'infrastructure',
-      extendedObjectiveBoxIds: [],
+      extends: [],
       sourceHash: '7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b',
       coverages: [
         { boxId: 'cov-003', serviceId: 'QmP2rV6nKdF8WxL4tA9mYq3eBs5jUc7g2' }
@@ -1116,7 +777,7 @@ export function getDemoObjectives(): Objective[] {
       benchmarks: [
         singleMetricBenchmark({
           id: 'bench-003',
-          objectiveBoxId: 'demo-002',
+          objectiveId: 'demo-002',
           name: 'Fee Savings (%)',
           description: 'Percentage of fees saved compared to naive UTXO selection. Higher is better.',
           metricName: 'fee_savings_pct',
@@ -1137,13 +798,13 @@ export function getDemoObjectives(): Objective[] {
       prose: 'Classify community sentiment from forum discussions, social media, and on-chain governance proposals into structured signals. Must handle multi-language input and provide confidence scores with explainability.',
       tags: ['nlp', 'sentiment', 'community', 'governance'],
       domain: 'analytics',
-      extendedObjectiveBoxIds: ['demo-001'],
+      extends: ['demo-001'],
       sourceHash: '1122334455667788990011223344556677889900aabbccddeeff00112233445566',
       coverages: [],
       benchmarks: [
         singleMetricBenchmark({
           id: 'bench-004',
-          objectiveBoxId: 'demo-003',
+          objectiveId: 'demo-003',
           name: 'Classification Accuracy',
           description: 'Accuracy on the Celaut Sentiment Corpus v2 test set. Higher is better.',
           metricName: 'accuracy',
@@ -1164,7 +825,7 @@ export function getDemoObjectives(): Objective[] {
       prose: 'Detect and prevent miner extractable value (MEV) attacks including front-running, sandwich attacks, and transaction reordering on Ergo and EVM chains. Agents must provide real-time mempool monitoring and transaction shielding.',
       tags: ['mev', 'security', 'mempool', 'front-running'],
       domain: 'security',
-      extendedObjectiveBoxIds: ['demo-003'],
+      extends: ['demo-003'],
       coverages: [
         { boxId: 'cov-004', serviceId: 'QmA3xK8pNfD7WyL2tB5mRa9jUc4eHb6g1' },
         { boxId: 'cov-005', serviceId: 'QmB7wP5pMdE9VxR1sC3nYq8eDf2bZa4h6' },
@@ -1173,7 +834,7 @@ export function getDemoObjectives(): Objective[] {
       benchmarks: [
         singleMetricBenchmark({
           id: 'bench-005',
-          objectiveBoxId: 'demo-004',
+          objectiveId: 'demo-004',
           name: 'Detection Rate',
           description: 'Percentage of MEV attacks correctly detected in test mempool. Higher is better.',
           metricName: 'detection_rate_pct',
@@ -1196,14 +857,14 @@ export function getDemoObjectives(): Objective[] {
       prose: 'Comprehensive MEV protection suite for Ergo-based DEXes. Focuses on sandwich attack prevention with configurable slippage bounds and private mempool routing.',
       tags: ['mev', 'security', 'dex', 'ergo'],
       domain: 'security',
-      extendedObjectiveBoxIds: ['demo-004'],
+      extends: ['demo-004'],
       coverages: [
         { boxId: 'cov-011', serviceId: 'QmF8tN3pKfD2WxL5tA4mRq7eBs6jUc9g1' }
       ],
       benchmarks: [
         singleMetricBenchmark({
           id: 'bench-011',
-          objectiveBoxId: 'demo-004b',
+          objectiveId: 'demo-004b',
           name: 'False Positive Rate',
           description: 'Percentage of legitimate transactions incorrectly flagged as MEV. Lower is better.',
           metricName: 'false_positive_pct',
@@ -1224,14 +885,14 @@ export function getDemoObjectives(): Objective[] {
       prose: 'Find optimal liquidity paths across decentralized exchanges on Ergo, Ethereum, and Cardano. Agents must account for slippage, bridge fees, gas costs, and execution latency to maximize net output for multi-hop swaps.',
       tags: ['defi', 'liquidity', 'routing', 'cross-chain', 'dex'],
       domain: 'finance',
-      extendedObjectiveBoxIds: ['demo-004'],
+      extends: ['demo-004'],
       coverages: [
         { boxId: 'cov-007', serviceId: 'QmG5xK2pNdF9WyL7tB3mRa1jUc6eHb4g8' }
       ],
       benchmarks: [
         singleMetricBenchmark({
           id: 'bench-006',
-          objectiveBoxId: 'demo-005',
+          objectiveId: 'demo-005',
           name: 'Routing Efficiency',
           description: 'Percentage of optimal output achieved on standard test routes. Higher is better.',
           metricName: 'efficiency_pct',
@@ -1252,7 +913,7 @@ export function getDemoObjectives(): Objective[] {
       prose: 'Automated audit of ErgoScript and Plutus smart contracts for common vulnerability patterns: integer overflow, replay attacks, box value manipulation, and register injection. Must generate detailed reports with severity scoring and remediation steps.',
       tags: ['audit', 'ergoscript', 'vulnerability', 'smart-contracts'],
       domain: 'security',
-      extendedObjectiveBoxIds: ['demo-005'],
+      extends: ['demo-005'],
       sourceHash: 'c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4',
       coverages: [
         { boxId: 'cov-008', serviceId: 'QmK1xK5pNfD4WyL9tB2mRa8jUc3eHb7g6' },
@@ -1261,7 +922,7 @@ export function getDemoObjectives(): Objective[] {
       benchmarks: [
         singleMetricBenchmark({
           id: 'bench-007',
-          objectiveBoxId: 'demo-006',
+          objectiveId: 'demo-006',
           name: 'Vulnerability Detection F1',
           description: 'F1 score on the Celaut Contract Vulnerability Corpus. Higher is better.',
           metricName: 'f1_score',
@@ -1284,7 +945,7 @@ export function getDemoObjectives(): Objective[] {
       prose: 'General-purpose image classification service supporting ImageNet-1k categories. Optimized for throughput on GPU clusters with batch inference support and automatic model selection.',
       tags: ['vision', 'classification', 'imagenet', 'gpu'],
       domain: 'analytics',
-      extendedObjectiveBoxIds: [],
+      extends: [],
       sourceHash: 'f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7',
       coverages: [
         { boxId: 'cov-img-001', serviceId: 'QmImg1A2B3C4D5E6F7G8H9I0J1K2L3M4N' },
@@ -1293,7 +954,7 @@ export function getDemoObjectives(): Objective[] {
       benchmarks: [
         singleMetricBenchmark({
           id: 'bench-img-001',
-          objectiveBoxId: 'demo-img-001',
+          objectiveId: 'demo-img-001',
           name: 'Top-1 Accuracy (ImageNet-1k)',
           description: 'Top-1 classification accuracy on the ImageNet-1k validation set. Higher is better.',
           metricName: 'accuracy_pct',
@@ -1309,7 +970,7 @@ export function getDemoObjectives(): Objective[] {
         }),
         singleMetricBenchmark({
           id: 'bench-img-002',
-          objectiveBoxId: 'demo-img-001',
+          objectiveId: 'demo-img-001',
           name: 'Inference Speed',
           description: 'Average inference time per image in milliseconds on an A100 GPU. Lower is better.',
           metricName: 'latency_ms',
@@ -1331,7 +992,7 @@ export function getDemoObjectives(): Objective[] {
       prose: 'Medical image classification specializing in radiology scans (X-ray, CT, MRI). HIPAA-compliant inference pipeline with explainability via GradCAM attention maps and confidence calibration.',
       tags: ['vision', 'classification', 'medical', 'radiology', 'explainability'],
       domain: 'analytics',
-      extendedObjectiveBoxIds: ['demo-img-001'],
+      extends: ['demo-img-001'],
       sourceHash: 'bb22cc33dd44ee55ff66aa77bb88cc99dd00ee11ff22aa33bb44cc55dd66ee77',
       coverages: [
         { boxId: 'cov-img-003', serviceId: 'QmMed1F7G8H9I0J1K2L3M4N5O6P7Q8R9S' }
@@ -1339,7 +1000,7 @@ export function getDemoObjectives(): Objective[] {
       benchmarks: [
         singleMetricBenchmark({
           id: 'bench-img-003',
-          objectiveBoxId: 'demo-img-002',
+          objectiveId: 'demo-img-002',
           name: 'F1 Score (Chest X-ray)',
           description: 'F1 score on the CheXpert multi-label classification benchmark. Higher is better.',
           metricName: 'f1_score',
@@ -1360,7 +1021,7 @@ export function getDemoObjectives(): Objective[] {
       prose: 'Edge-optimized image classification for IoT and embedded devices. Sub-5ms inference on ARM Cortex-M7 with INT8 quantization. Targets industrial quality inspection and anomaly detection use cases.',
       tags: ['vision', 'classification', 'edge', 'iot', 'quantization'],
       domain: 'infrastructure',
-      extendedObjectiveBoxIds: ['demo-img-002'],
+      extends: ['demo-img-002'],
       coverages: [
         { boxId: 'cov-img-004', serviceId: 'QmEdge1G8H9I0J1K2L3M4N5O6P7Q8R9S0' },
         { boxId: 'cov-img-005', serviceId: 'QmEdge2H9I0J1K2L3M4N5O6P7Q8R9S0T1' },
@@ -1369,7 +1030,7 @@ export function getDemoObjectives(): Objective[] {
       benchmarks: [
         singleMetricBenchmark({
           id: 'bench-img-004',
-          objectiveBoxId: 'demo-img-003',
+          objectiveId: 'demo-img-003',
           name: 'Accuracy (MVTec AD)',
           description: 'Classification accuracy on the MVTec Anomaly Detection dataset. Higher is better.',
           metricName: 'accuracy_pct',
@@ -1383,7 +1044,7 @@ export function getDemoObjectives(): Objective[] {
         }),
         singleMetricBenchmark({
           id: 'bench-img-005',
-          objectiveBoxId: 'demo-img-003',
+          objectiveId: 'demo-img-003',
           name: 'Edge Inference Latency',
           description: 'Inference time per image in milliseconds on ARM Cortex-M7 (STM32H7). Lower is better.',
           metricName: 'latency_ms',
@@ -1408,7 +1069,7 @@ export function getDemoObjectives(): Objective[] {
       prose: 'Serve large-language-model completions with bounded latency, predictable cost, and reproducible quality. Agents must handle batched inference across varying context lengths and model sizes; results are reported per (model_size, context_tokens, batch_size) configuration so consumers can pick the best service for their workload.',
       tags: ['llm', 'inference', 'serving', 'gpu'],
       domain: 'analytics',
-      extendedObjectiveBoxIds: [],
+      extends: [],
       sourceHash: '8a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7008',
       coverages: [
         { boxId: 'cov-llm-a', serviceId: 'QmLLM-A-fast-gpu' },
@@ -1418,7 +1079,7 @@ export function getDemoObjectives(): Objective[] {
       benchmarks: [
         {
           id: 'bench-llm-perf',
-          objectiveBoxId: 'demo-008',
+          objectiveId: 'demo-008',
           name: 'Inference Performance Grid',
           description: 'Latency, throughput, and cost across model size, context length, and batch size. Cases sweep a 2×3×2 grid; metrics are independent dimensions.',
           // NEW SHAPE: native multi-descriptor + multi-metric.
@@ -1506,7 +1167,7 @@ export function getDemoObjectives(): Objective[] {
         },
         {
           id: 'bench-llm-quality',
-          objectiveBoxId: 'demo-008',
+          objectiveId: 'demo-008',
           name: 'Quality Grid (MMLU + HumanEval)',
           description: 'Quality across model size on two evaluation suites. caseMeta = [model_size_b, eval_suite_id] where 0 = MMLU, 1 = HumanEval.',
           caseDescriptors: [
@@ -1572,7 +1233,7 @@ export function getDemoObjectives(): Objective[] {
       formal: '',
       tags: ['money', 'autonomy', 'trading', 'just-make-number-go-up'],
       domain: 'finance',
-      extendedObjectiveBoxIds: [],
+      extends: [],
       sourceHash: 'm0n3yc0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7m0n',
       coverages: [
         { boxId: 'cov-mm-001', serviceId: 'QmM0neyMaker9000xK2PwAjQgHh1Vy8cZ9b2a' },
@@ -1581,7 +1242,7 @@ export function getDemoObjectives(): Objective[] {
       benchmarks: [
         {
           id: 'bench-mm-001',
-          objectiveBoxId: 'demo-moneymaker',
+          objectiveId: 'demo-moneymaker',
           name: 'Return on the $100 Float',
           description: 'Start the agent with a fixed cash float (the case descriptor) and let it run for a day. Net profit in USD is what matters; we also clock how long it took to double the money.',
           caseDescriptors: [
@@ -1617,7 +1278,7 @@ export function getDemoObjectives(): Objective[] {
         },
         singleMetricBenchmark({
           id: 'bench-mm-002',
-          objectiveBoxId: 'demo-moneymaker',
+          objectiveId: 'demo-moneymaker',
           name: 'Did Not Lose It All Rate',
           description: 'Share of runs that ended at or above the starting float. The whole point of the objective, really. Higher is better.',
           metricName: 'survival_rate_pct',

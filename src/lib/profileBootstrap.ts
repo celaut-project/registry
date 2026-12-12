@@ -3,7 +3,7 @@
  *
  *  - When the wallet first connects, check whether the user already has a
  *    reputation profile via `fetchAllUserProfiles`. If none, prompt them to
- *    create one with `create_profile` (an optional ERG sacrifice can be added
+ *    create one (a reserve box of the new contract, see createReserve; an optional ERG sacrifice can be added
  *    to boost the profile's reputation right away).
  *  - Reputation surface is intentionally simple in this iteration: it is the
  *    total amount sacrificed against the profile_id (the token_id of the
@@ -16,9 +16,7 @@
  */
 
 import {
-  create_profile,
   fetchAllUserProfiles,
-  fetchTypeNfts,
   sacrifice_assets,
   total_burned,
   update_opinion,
@@ -26,20 +24,52 @@ import {
   type RPBox,
   type TypeNFT,
 } from 'reputation-system';
+import { buildReserveTransaction, nautilusSigner } from './registry/proofTx.mjs';
 
-/** Type NFT used for plain user profiles (no celaut-domain type yet). */
-const USER_PROFILE_TYPE_ID = '';
+/**
+ * The R4 of a reserve box that the registry creates. The new contract needs an R4 on
+ * every box, also on the reserve box (R5 = the proof token id). There is no Type NFT
+ * any more, and which R4 a proof made from the registry uses is an open question (nodo
+ * writes the R4 of its celaut-node type). Until it is decided, the registry does not
+ * create proofs: null.
+ */
+export const RESERVE_R4_HEX: string | null = null;
 
 /**
  * Returns the user's existing profiles, if any. Pass the current explorer URI.
- * If `types` is omitted, all profiles are returned regardless of type.
+ *
+ * UPSTREAM: `fetchAllUserProfiles` of reputation-system reads the OLD contract. A
+ * profile of the old contract cannot pay an opinion of the new one (its tokens and
+ * ERG stay in the old ErgoTree). This needs the proof reader of the updated library.
  */
 export async function getUserProfiles(
   explorerUri: string,
   types?: string[],
 ): Promise<ReputationProof[]> {
-  const availableTypes = await fetchTypeNfts(explorerUri);
-  return fetchAllUserProfiles(explorerUri, null, types, availableTypes);
+  return fetchAllUserProfiles(explorerUri, null, types, new Map<string, TypeNFT>());
+}
+
+/** Mint a new proof in the new contract: one reserve box, R5 = the new token id. */
+async function createReserve(options: {
+  totalSupply?: number;
+  sacrificeErg?: bigint;
+  content?: object | string | null;
+}): Promise<string> {
+  if (!RESERVE_R4_HEX) {
+    throw new Error(
+      'Creating a reputation proof is blocked: the R4 of a registry reserve box is not decided (see RESERVE_R4_HEX).'
+    );
+  }
+  const content = options.content == null ? '' : typeof options.content === 'string' ? options.content : JSON.stringify(options.content);
+  const built = await buildReserveTransaction(nautilusSigner, {
+    totalSupply: options.totalSupply ?? 1,
+    r4Hex: RESERVE_R4_HEX,
+    content,
+    sacrificeErg: options.sacrificeErg ?? 0n,
+  });
+  const result = await nautilusSigner.finalize(built);
+  if (result.kind !== 'submitted' || !result.txId) throw new Error('Failed to create reputation profile.');
+  return result.txId;
 }
 
 /**
@@ -54,7 +84,6 @@ export async function ensureUserProfile(
   options: {
     totalSupply?: number;
     sacrificeErg?: bigint;
-    typeNftId?: string;
     content?: object | string | null;
   } = {},
 ): Promise<{ status: 'existing'; profiles: ReputationProof[] } | { status: 'created'; txId: string }> {
@@ -62,20 +91,16 @@ export async function ensureUserProfile(
   if (profiles.length > 0) {
     return { status: 'existing', profiles };
   }
-  const txId = await create_profile(
-    explorerUri,
-    options.totalSupply ?? 1,
-    options.typeNftId ?? USER_PROFILE_TYPE_ID,
-    options.content ?? null,
-    options.sacrificeErg,
-  );
-  if (!txId) throw new Error('Failed to create reputation profile.');
-  return { status: 'created', txId };
+  return { status: 'created', txId: await createReserve(options) };
 }
 
 /**
  * Sacrifice additional ERG against an existing profile box, increasing the
  * profile's reputation (= total burned against that profile_id).
+ *
+ * UPSTREAM: `sacrifice_assets` writes the OLD contract. The new contract has the same
+ * public top-up path (same tokens and registers, more ERG); the updated library must
+ * write it on the new ErgoTree.
  */
 export async function boostProfileReputation(
   explorerUri: string,
@@ -99,23 +124,18 @@ export async function createAdditionalProfile(
   options: {
     totalSupply?: number;
     sacrificeErg?: bigint;
-    typeNftId?: string;
     content?: object | string | null;
   } = {},
 ): Promise<string> {
-  const txId = await create_profile(
-    explorerUri,
-    options.totalSupply ?? 1,
-    options.typeNftId ?? USER_PROFILE_TYPE_ID,
-    options.content ?? null,
-    options.sacrificeErg,
-  );
-  if (!txId) throw new Error('Failed to create reputation profile.');
-  return txId;
+  void explorerUri;
+  return createReserve(options);
 }
 
 /**
  * Rewrite the profile's self-defining R9 content (the "Profile Data" fields).
+ *
+ * UPSTREAM: `update_opinion` writes the OLD contract, and the profile data in R9 needs
+ * an opinion type descriptor of reputation-system (nodo contract/TODO.md section 4).
  * The profile box is the self-pointing box; `update_opinion` recreates it with
  * the new content blob. `content` is the full, already-merged object/string.
  *

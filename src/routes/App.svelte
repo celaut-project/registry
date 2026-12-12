@@ -62,7 +62,7 @@
   import ServicePage from "$lib/components/celaut/ServicePage.svelte";
 
   // ── Reputation threshold for hiding related objectives ─────────────────────────
-  // If objective A references objective B via extendedObjectiveBoxIds, and A's reputation >= this
+  // If objective A references objective B via extends, and A's reputation >= this
   // threshold, then B is hidden from the main gallery (still accessible from A's detail).
   // Default 0 = any relationship hides the related objective.
   const REPUTATION_THRESHOLD = 0;
@@ -85,8 +85,8 @@
   async function ensureHydrated(list: Objective[]) {
     let changed = false;
     for (const s of list) {
-      if (hydratedBoxIds.has(s.boxId)) continue;
-      hydratedBoxIds.add(s.boxId);
+      if (hydratedBoxIds.has(s.id)) continue;
+      hydratedBoxIds.add(s.id);
       try {
         await hydrateObjectiveFromData(s);
         changed = true;
@@ -103,7 +103,7 @@
       // (`selectedObjective.benchmarks.length`) and lists would stay frozen on the
       // pre-hydration (empty) snapshot. Reassign to publish the hydrated data so
       // the counter and its list always reflect the same, populated arrays.
-      if (selectedObjective && list.some((s) => s.boxId === selectedObjective!.boxId)) {
+      if (selectedObjective && list.some((s) => s.id === selectedObjective!.id)) {
         selectedObjective = selectedObjective;
       }
     }
@@ -270,8 +270,8 @@
   // changes, so stale service data from a previous objective can't leak into the
   // coverage filters.
   let lastServiceObjectiveId: string | null = null;
-  $: if ((selectedObjective?.boxId ?? null) !== lastServiceObjectiveId) {
-    lastServiceObjectiveId = selectedObjective?.boxId ?? null;
+  $: if ((selectedObjective?.id ?? null) !== lastServiceObjectiveId) {
+    lastServiceObjectiveId = selectedObjective?.id ?? null;
     resetServiceInfo();
   }
 
@@ -371,11 +371,11 @@
     }
   }
 
-  async function refreshObjectives(preserveSelectedBoxId: string | null = selectedObjective?.boxId ?? null) {
+  async function refreshObjectives(preserveSelectedBoxId: string | null = selectedObjective?.id ?? null) {
     const selectedBoxId = preserveSelectedBoxId;
     await loadObjectives();
     if (selectedBoxId) {
-      selectedObjective = objectives.find((objective) => objective.boxId === selectedBoxId) ?? selectedObjective;
+      selectedObjective = objectives.find((objective) => objective.id === selectedBoxId) ?? selectedObjective;
     }
   }
 
@@ -527,7 +527,7 @@
 
   /** Navigate from a profile-card entity (objective/benchmark/service/result) to its objective page. */
   function handleNavigateObjective(boxId: string) {
-    const objective = objectives.find((s) => s.boxId === boxId);
+    const objective = objectives.find((s) => s.id === boxId);
     viewedProfileId.set(null);
     activeTab = "gallery";
     if (objective) selectObjective(objective);
@@ -679,18 +679,18 @@
   }
 
   // ── Compute which boxIds are subsumed by a higher-reputation objective ───────
-  // An objective B is hidden if another objective A references B in extendedObjectiveBoxIds
+  // An objective B is hidden if another objective A references B in extends
   // AND A's reputation >= REPUTATION_THRESHOLD AND A's reputation is strictly
   // greater than B's reputation. The strict-greater check stops a low-rep
   // descendant from masking a higher-rep ancestor (e.g. demo-img-003 rep 13
   // extending demo-img-001 rep 28 would otherwise hide the canonical entry).
   $: hiddenBoxIds = (() => {
     const hidden = new Set<string>();
-    const objectiveByBoxId = new Map(objectives.map((s) => [s.boxId, s] as const));
+    const objectiveByBoxId = new Map(objectives.map((s) => [s.id, s] as const));
     for (const objective of objectives) {
       const rep = calculateObjectiveReputation(objective).total;
-      if (rep < REPUTATION_THRESHOLD || objective.extendedObjectiveBoxIds.length === 0) continue;
-      for (const refId of objective.extendedObjectiveBoxIds) {
+      if (rep < REPUTATION_THRESHOLD || objective.extends.length === 0) continue;
+      for (const refId of objective.extends) {
         const target = objectiveByBoxId.get(refId);
         if (!target) continue;
         const targetRep = calculateObjectiveReputation(target).total;
@@ -732,7 +732,7 @@
   $: displayedObjectives = sortObjectives(
     pickCanonicalByName(
       filterByReputation(
-        filterByCategory(filtered, activeCategory).filter(s => !hiddenBoxIds.has(s.boxId)),
+        filterByCategory(filtered, activeCategory).filter(s => !hiddenBoxIds.has(s.id)),
         minReputation
       )
     ),
@@ -746,7 +746,7 @@
 
   // Gallery counter reconciliation: the StatsBar shows every Objective on-chain, but
   // the listing hides objectives that are nested under a higher-reputation parent
-  // (extendedObjectiveBoxIds) or collapsed as duplicate-named submissions. When no
+  // (extends) or collapsed as duplicate-named submissions. When no
   // user filter is active, the gap between the two numbers is exactly those
   // hidden entries — surface it so the counts reconcile for the user.
   $: galleryUnfiltered = !searchQuery && activeCategory === "all" && (!minReputation || minReputation <= 0);
@@ -765,7 +765,7 @@
   // out of the template so it's recomputed only when objectives/selectedObjective
   // actually change, not on every render of the detail view.
   $: siblingObjectives = selectedObjective
-    ? objectives.filter((s) => s.name === selectedObjective!.name && s.boxId !== selectedObjective!.boxId)
+    ? objectives.filter((s) => s.name === selectedObjective!.name && s.id !== selectedObjective!.id)
     : [];
 
   // Canonical topic id for the relationship between two objectives. The id is
@@ -776,9 +776,9 @@
   function relationshipTopicId(a: Objective, b: Objective): string {
     const aH = a.creationHeight ?? 0;
     const bH = b.creationHeight ?? 0;
-    const aNewer = aH !== bH ? aH > bH : a.boxId > b.boxId;
+    const aNewer = aH !== bH ? aH > bH : a.id > b.id;
     const [nueva, antigua] = aNewer ? [a, b] : [b, a];
-    return `${nueva.boxId}_${antigua.boxId}`;
+    return `${nueva.id}_${antigua.id}`;
   }
 
   // Open the shared relationship discussion for the selected objective and a sibling.
@@ -815,9 +815,9 @@
         const related = new Map<string, RelatedObjectiveLink>();
 
         const addRelated = (objective: Objective, direction: RelatedObjectiveDirection) => {
-          const existing = related.get(objective.boxId);
+          const existing = related.get(objective.id);
           if (!existing) {
-            related.set(objective.boxId, { objective, direction });
+            related.set(objective.id, { objective, direction });
             return;
           }
           if (existing.direction !== direction) {
@@ -825,16 +825,16 @@
           }
         };
 
-        for (const refId of selectedObjective.extendedObjectiveBoxIds) {
-          const match = objectives.find((s) => s.boxId === refId);
-          if (match && match.boxId !== selectedObjective.boxId) {
+        for (const refId of selectedObjective.extends) {
+          const match = objectives.find((s) => s.id === refId);
+          if (match && match.id !== selectedObjective.id) {
             addRelated(match, "outgoing");
           }
         }
 
         for (const objective of objectives) {
-          if (objective.boxId === selectedObjective.boxId) continue;
-          if (objective.extendedObjectiveBoxIds.includes(selectedObjective.boxId)) {
+          if (objective.id === selectedObjective.id) continue;
+          if (objective.extends.includes(selectedObjective.id)) {
             addRelated(objective, "incoming");
           }
         }
@@ -888,7 +888,7 @@
     detailTab = "benchmarks";
     selectedBenchmarkId = null;
     showCreateBenchmarkForm = false;
-    syncObjectiveParam(objective.boxId);
+    syncObjectiveParam(objective.id);
     setTimeout(() => { detailVisible = true; }, 50);
     if (browser) window.scrollTo({ top: 0, behavior: 'smooth' });
   }
@@ -901,7 +901,7 @@
 
   // ── Fork / Edit objective ──────────────────────────────────────────────────────
   // Pre-populates the Submit form with the selected objective's data and switches view.
-  // Adds the original objective's boxId to extendedObjectiveBoxIds so the new objective references it.
+  // Adds the original objective's boxId to extends so the new objective references it.
   let prefillRelatedBoxIds: string[] = [];
 
   function forkObjective(objective: Objective) {
@@ -910,8 +910,8 @@
     newObjectiveFormal = objective.formal ?? '';
     newObjectiveDomain = objective.domain;
     newObjectiveTags = objective.tags.join(', ');
-    prefillRelatedBoxIds = [objective.boxId];
-    relatedObjectiveBoxIds = [objective.boxId, ...objective.extendedObjectiveBoxIds];
+    prefillRelatedBoxIds = [objective.id];
+    relatedObjectiveBoxIds = [objective.id, ...objective.extends];
     // Switch to submit tab, remembering where we came from so the Submit view
     // can offer a "Back to objective" button (Task: modify-objective back-navigation).
     returnToObjective = objective;
@@ -957,7 +957,7 @@
         formal: newObjectiveFormal.trim(),
         tags: newObjectiveTags.split(",").map((t) => t.trim()).filter(Boolean),
         domain: newObjectiveDomain.trim(),
-        extendedObjectiveBoxIds: [...relatedObjectiveBoxIds],
+        extends: [...relatedObjectiveBoxIds],
         sourceHash: "",
         tokenAmount: 1,
         mainBox: currentMainBox(),
@@ -1007,7 +1007,7 @@
     benchmarkSubmitting = true;
     try {
       await createBenchmarkEntity({
-        objectiveBoxId: selectedObjective.boxId,
+        objectiveId: selectedObjective.id,
         name: benchmarkName.trim(),
         description: benchmarkDescription.trim(),
         caseDescriptors: cleanedDescriptors,
@@ -1015,7 +1015,7 @@
         sourceHash: benchmarkSourceHash.trim() || undefined,
         mainBox: currentMainBox()
       });
-      await refreshObjectives(selectedObjective.boxId);
+      await refreshObjectives(selectedObjective.id);
       toasts.success($demoMode ? "Benchmark created (demo mode)." : "Benchmark published on-chain.");
       benchmarkName = "";
       benchmarkDescription = "";
@@ -1178,7 +1178,7 @@
         viewedServiceId.set(params.get("service") || null);
         const nextObjective = params.get("objective");
         if (nextObjective) {
-          const match = objectives.find((s) => s.boxId === nextObjective);
+          const match = objectives.find((s) => s.id === nextObjective);
           if (match) {
             selectedObjective = match;
             detailVisible = true;
@@ -1243,7 +1243,7 @@
   // Resolve a `?objective=<boxId>` deep link once the gallery has loaded: select the
   // matching objective so a shared link opens straight to its detail view.
   $: if (pendingObjectiveId && objectives.length) {
-    const match = objectives.find((s) => s.boxId === pendingObjectiveId);
+    const match = objectives.find((s) => s.id === pendingObjectiveId);
     pendingObjectiveId = null;
     if (match) {
       activeTab = "gallery";
@@ -1659,7 +1659,7 @@
           </div>
         {:else}
           <div class="objectives-grid">
-            {#each displayedObjectives as objective, i (objective.boxId)}
+            {#each displayedObjectives as objective, i (objective.id)}
               <ObjectiveCard
                 name={objective.name}
                 prose={objective.prose}
@@ -1801,7 +1801,7 @@
                 {/if}
               </div>
               <div class="form-group">
-                <label class="form-label" for="objective-formal">Formal specification <span class="text-muted-foreground font-normal text-xs">(optional, JSON)</span></label>
+                <label class="form-label" for="objective-formal">Formal specification <span class="text-muted-foreground font-normal text-xs">(required: the objective id is the id of the formal)</span></label>
                 <FormalSpecEditor id="objective-formal" bind:value={newObjectiveFormal} schema={null} />
               </div>
               <div class="form-group">

@@ -44,7 +44,7 @@ describe('R9 encode/decode', () => {
   });
 
   it('refuses to encode a tag that does not match its kind', () => {
-    const bad = { kind: ConceptKind.Network, tag: 'objective:oops', prose: 'x', formal: SPEC };
+    const bad = { kind: ConceptKind.Network, tag: 'objective:oops', prose: 'x', formal: '{}' };
     expect(() => encodeStrictDefinitionR9(bad)).toThrow(/must start with/);
   });
 });
@@ -57,7 +57,8 @@ describe('assessNetwork → trust framework', () => {
       'message-delivery': { trust: TrustLevel.TrustMinimized, access: AccessLevel.VerifiableArtifact },
       'service-launch': { trust: TrustLevel.Fiduciary, access: AccessLevel.CentralizedService }
     });
-    expect(content.actions.map((a) => a.name)).toEqual(Object.keys(SPEC.actions));
+    // The formal is canonical JSON: the action names are sorted by their bytes.
+    expect(content.actions.map((a) => a.name)).toEqual(Object.keys(SPEC.actions).sort());
 
     const scores = computeFrameworkScores(content.actions);
     // worst level present is Fiduciary (3); mean of [2,1,1,1,3,2] = 10/6 = 1.67

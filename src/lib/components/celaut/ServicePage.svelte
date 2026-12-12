@@ -146,7 +146,7 @@
             <ul class="sp-objective-list">
               {#each associatedObjectives as objective}
                 <li>
-                  <button class="sp-objective-btn" type="button" on:click={() => dispatch('navigateObjective', objective.boxId)}>
+                  <button class="sp-objective-btn" type="button" on:click={() => dispatch('navigateObjective', objective.id)}>
                     <span class="sp-objective-name">{objective.name}</span>
                     <span class="sp-objective-domain">{objective.domain}</span>
                   </button>

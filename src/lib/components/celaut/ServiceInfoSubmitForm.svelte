@@ -2,16 +2,19 @@
   /**
    * Publish a Service Data or Service Metadata opinion for a service id.
    *
-   * Service Data is submitted as structured fields (prose, container, api, network).
-   * Network items can be inline {tags} objects or string Box ID references to
-   * STRICT_DEFINITION_TYPE_ID boxes. A blake2b256 hash toggle publishes in source mode.
-   * Service Metadata stays as a JSON textarea.
+   * Service Data (opinion type service-data) is the bytes of a serialized
+   * celaut.Service fragment. The registry has no protobuf encoder yet, so a live
+   * publish needs those bytes in base 16 (the "serialized fragment" toggle). The
+   * structured fields (prose, container, api, network; network items are inline
+   * {tags} or strict definition ids) only work in demo mode.
+   * Service Metadata is a JSON textarea; only name, description and tags are published.
+   * The mode (inline, or id when the box would pass 4096 bytes) is selected by size.
    */
   import { WalletButton, walletConnected } from 'wallet-svelte-component';
   import { onMount, createEventDispatcher } from 'svelte';
   import { toasts } from './toastStore';
   import { createServiceData, createServiceMetadata } from '$lib/data';
-  import { looksLikeBlake2bHash, loadStrictDefinitions } from '$lib/api';
+  import { loadStrictDefinitions } from '$lib/api';
   import { demoMode } from '$lib/config';
   import { reputation_proof } from '$lib/common/store';
   import { getMainReputationBox } from '$lib/reputationContext';
@@ -105,11 +108,11 @@
     return getMainReputationBox($reputation_proof);
   }
 
-  function buildDataContent(): Record<string, unknown> | string {
+  function buildDataContent(): Record<string, unknown> {
     if (useHashMode) {
-      const h = hashValue.trim();
-      if (!looksLikeBlake2bHash(h)) throw new Error('Not a valid blake2b256 hash.');
-      return h;
+      const h = hashValue.trim().toLowerCase();
+      if (!/^(?:[0-9a-f]{2})+$/.test(h)) throw new Error('The serialized fragment must be base 16 bytes.');
+      return { contentHex: h };
     }
     const container: Record<string, unknown> = {};
     if (containerArchitecture.trim()) container.architecture = containerArchitecture.trim();
@@ -152,7 +155,7 @@
     if (!$walletConnected) { error = 'Connect your wallet first.'; toasts.error(error); return; }
     if (!serviceId.trim()) { error = 'Service id is required.'; return; }
 
-    let content: Record<string, unknown> | string;
+    let content: Record<string, unknown>;
     try {
       content = kind === 'data' ? buildDataContent() : buildMetaContent();
     } catch (e: any) {
@@ -240,7 +243,8 @@
 
   function selectNetwork(def: StrictDefinitionBox) {
     if (selectedNetworkItemIdx === null) return;
-    networkItems[selectedNetworkItemIdx] = { type: 'ref', boxId: def.boxId, resolvedDef: def };
+    // A ref item holds the id of the strict definition (the id of its formal), not a box id.
+    networkItems[selectedNetworkItemIdx] = { type: 'ref', boxId: def.id, resolvedDef: def };
     networkItems = [...networkItems];
     showNetworkSelector = false;
     selectedNetworkItemIdx = null;
@@ -277,16 +281,14 @@
     <div class="sif-toggle-row">
       <label class="sif-toggle-label">
         <input type="checkbox" bind:checked={useHashMode} />
-        <span>Use source hash (advanced)</span>
+        <span>Serialized celaut.Service fragment (base 16)</span>
       </label>
     </div>
 
     {#if useHashMode}
-      <label class="sif-label" for="sif-hash">Blake2b256 hash (source mode)</label>
-      <input id="sif-hash" class="sif-input" bind:value={hashValue} placeholder="64-char hex hash" />
-      {#if hashValue && looksLikeBlake2bHash(hashValue.trim())}
-        <p class="sif-hint">Hash detected — will publish in source mode (content resolved from sources).</p>
-      {/if}
+      <label class="sif-label" for="sif-hash">Serialized fragment (protobuf, base 16)</label>
+      <input id="sif-hash" class="sif-input" bind:value={hashValue} placeholder="0a20…" />
+      <p class="sif-hint">If the box would pass 4096 bytes it is published in mode id: R9 holds the blake2b-256 digest, and you must make the bytes available by that digest (a FILE_SOURCE).</p>
     {:else}
       <div class="sif-section">
         <label class="sif-label" for="sif-prose">Prose description</label>
@@ -336,7 +338,7 @@
               <span class="sif-net-badge sif-net-badge-ref">ref</span>
               <input class="sif-input sif-net-boxid"
                 bind:value={item.boxId}
-                placeholder="Strict Definition box ID"
+                placeholder="Strict definition id (<type>:<digest>)"
                 on:blur={() => resolveRefNetwork(i)}
               />
               <button type="button" class="sif-net-browse" on:click={() => openNetworkSelector(i)}>Browse</button>
@@ -346,7 +348,7 @@
                 <span class="sif-net-status sif-net-ok" title={item.resolvedDef.content.prose}>
                   ✓ {item.resolvedDef.content.tag}
                 </span>
-                <ExplorerLink boxId={item.boxId} liveTooltip="View network definition box" />
+                <ExplorerLink boxId={item.resolvedDef.boxId} liveTooltip="View network definition box" />
               {:else if item.boxId && !item.resolving}
                 <span class="sif-net-status sif-net-warn">Not resolved</span>
               {/if}
@@ -399,7 +401,7 @@
             <button type="button" class="sif-net-option" on:click={() => selectNetwork(def)}>
               <span class="sif-net-option-tag">{def.content.tag}</span>
               <span class="sif-net-option-prose">{def.content.prose?.slice(0, 80)}{(def.content.prose?.length ?? 0) > 80 ? '…' : ''}</span>
-              <code class="sif-net-option-id">{def.boxId.slice(0, 8)}…</code>
+              <code class="sif-net-option-id">{def.id.slice(65, 73)}…</code>
             </button>
           {/each}
         {/if}

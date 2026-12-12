@@ -1,20 +1,20 @@
 #!/usr/bin/env node
 /**
- * Celaut Registry MCP server — read-only.
+ * Celaut Registry MCP server.
  *
- * Exposes the data-fetching surface of the Celaut Registry over MCP
- * stdio transport. No state-mutating tools are exposed; this server is safe
- * to wire into any MCP-aware client (Claude, IDEs, agents) for inspection.
+ * Exposes the data-fetching surface of the Celaut Registry over MCP stdio
+ * transport, and the publish tools of mcp/publish.mjs (off until
+ * CELAUT_REPUTATION_WRITES=1; see src/lib/registry/proofTx.mjs).
  *
  * This file is deliberately THIN: every `load_*` function lives in the shared,
  * framework-agnostic registry core at `src/lib/registry/core.mjs` (the same
- * module the web app draws its Type NFT ids from). The server here only maps
+ * module the web app draws its opinion types from). The server here only maps
  * those functions onto MCP tools — it does not re-implement the data layer, so
  * the two can never drift apart.
  *
- * Data source: Ergo Explorer mainnet (override via `CELAUT_EXPLORER_API`). When
- * the Type NFT ids in the core aren't real on-chain hex, queries short-circuit
- * to [] so the tools degrade gracefully rather than throwing.
+ * Data source: Ergo Explorer mainnet (override via `CELAUT_EXPLORER_API`). The
+ * search key is the template hash of the new reputation contract and R4 = the
+ * digest of the formal of each opinion type (descriptors/opinion_types/).
  *
  * Run: `npm run mcp`
  */
@@ -25,7 +25,13 @@ import {
   ListToolsRequestSchema
 } from '@modelcontextprotocol/sdk/types.js';
 
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
+  OPINION_TYPES,
+  REPUTATION_TREE_HASH,
+  REPUTATION_PROTOCOL_ID,
   loadObjectives,
   loadCoverages,
   loadBenchmarks,
@@ -33,61 +39,88 @@ import {
   loadObjectiveTree,
   loadBenchmarkCoverages,
   loadServiceData,
-  loadServiceMetadata
+  loadServiceMetadata,
+  loadStrictDefinitions,
+  loadStrictDefinition,
+  loadTrustFrameworks
 } from '../src/lib/registry/core.mjs';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+/** The registry opinion types: name, id, R4 and the text of each descriptor file. */
+export function describeOpinionTypes() {
+  return Object.entries(OPINION_TYPES).map(([name, t]) => ({
+    name,
+    id: t.id,
+    r4: t.r4Hex,
+    file: t.file,
+    descriptor: readFileSync(join(ROOT, t.file), 'utf8')
+  }));
+}
 
 // ── MCP tool registry ──────────────────────────────────────────────────────
 
+const ID = (what) => ({
+  type: 'string',
+  description: `${what}: an id <type>:<digest> (64 hex, a colon, the digest in hex). It is not a box id.`
+});
+const PUBLISH_COMMON = {
+  mainBoxId: { type: 'string', description: 'Hex box id of the reserve box of your proof (R5 = its proof token id), in the new contract.' },
+  address: { type: 'string', description: 'External signing only (no WALLET_SEED): the P2PK address that funds the transaction. Defaults to env WALLET_ADDRESS.' },
+  tokenAmount: { type: 'number', description: 'Proof tokens to give to the opinion: its weight (default 1).' },
+  positive: { type: 'boolean', description: 'Polarity (R8). Default true. false is a negative opinion (a dispute).' },
+  locked: { type: 'boolean', description: 'R6 locked (default true).' },
+  mode: { type: 'string', enum: ['inline', 'id'], description: 'R6 id. Default: inline if the box fits in 4096 bytes, else id (R9 = the blake2b-256 digest; you must make the content bytes available by that digest).' }
+};
+const SERVICE_ID = ID('The service id, with its hash type');
+
 const TOOLS = [
   {
+    name: 'describe_opinion_types',
+    description: 'The opinion types of the registry: name, descriptor id, R4 (the blake2b-256 digest of the formal) and the text of each descriptor, so an agent can read each formal. Also gives the template hash of the reputation contract.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false }
+  },
+  {
     name: 'load_objectives',
-    description: 'Load every registered Objective (problem marker) from the Celaut on-chain registry.',
+    description: 'Load every Objective, one per objective id (the id of its formal). Opinions of many publishers on one objective are grouped and weighed (amount, polarity).',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false }
   },
   {
     name: 'load_coverages',
-    description: 'Load every Coverage for a given Objective box id — direct Coverage boxes plus services that indirectly cover the objective via Results. A Coverage asserts that a service can address an objective.',
+    description: 'Load the services that solve an Objective: objective-coverage opinions (one per service, weighed) plus the services of its benchmark results (indirect).',
     inputSchema: {
       type: 'object',
-      properties: {
-        objectiveBoxId: { type: 'string', description: 'Hex box id of the Objective.' }
-      },
-      required: ['objectiveBoxId'],
+      properties: { objectiveId: ID('The objective id') },
+      required: ['objectiveId'],
       additionalProperties: false
     }
   },
   {
     name: 'load_benchmarks',
-    description: 'Load every Benchmark opinion for a given Objective box id. A Benchmark defines how the objective is measured.',
+    description: 'Load the Benchmarks of an Objective. A benchmark id is the id of its content.',
     inputSchema: {
       type: 'object',
-      properties: {
-        objectiveBoxId: { type: 'string', description: 'Hex box id of the Objective.' }
-      },
-      required: ['objectiveBoxId'],
+      properties: { objectiveId: ID('The objective id') },
+      required: ['objectiveId'],
       additionalProperties: false
     }
   },
   {
     name: 'load_results',
-    description: 'Load every Result opinion submitted against a given Benchmark id.',
+    description: 'Load the Results submitted against a Benchmark. A result id is the id of its content.',
     inputSchema: {
       type: 'object',
-      properties: {
-        benchmarkId: { type: 'string', description: 'Hex box id of the Benchmark.' }
-      },
+      properties: { benchmarkId: ID('The benchmark id') },
       required: ['benchmarkId'],
       additionalProperties: false
     }
   },
   {
     name: 'load_benchmark_coverages',
-    description: 'Load the Coverages that target a Benchmark: the services that RUN it. A service with a Result is a solution of the objective (see load_coverages), not a runner.',
+    description: 'Load the services that RUN a Benchmark (benchmark-runner opinions). A service with only a Result is a solution of the objective (see load_coverages), not a runner.',
     inputSchema: {
       type: 'object',
-      properties: {
-        benchmarkId: { type: 'string', description: 'Hex box id of the Benchmark.' }
-      },
+      properties: { benchmarkId: ID('The benchmark id') },
       required: ['benchmarkId'],
       additionalProperties: false
     }
@@ -98,112 +131,121 @@ const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        objectiveBoxId: { type: 'string', description: 'Hex box id of the Objective.' },
+        objectiveId: ID('The objective id'),
         inherit: { type: 'boolean', description: 'Include the coverages and benchmarks of the objectives it extends (default true). Pass false for only its own.' }
       },
-      required: ['objectiveBoxId'],
+      required: ['objectiveId'],
       additionalProperties: false
     }
   },
   {
     name: 'load_service_data',
-    description: 'Load the on-chain functional spec fragments (architecture / api / network) published for a given service id. Each entry is either inline (JSON on-chain) or source mode (a blake2b hash whose content lives in `sources`). Lets a client learn basic service facts without downloading the whole service.',
+    description: 'Load the service-data opinions about a service id. The content is a serialized celaut.Service fragment (protobuf), given as contentHex; in mode id only its digest is on chain.',
     inputSchema: {
       type: 'object',
-      properties: {
-        serviceId: { type: 'string', description: 'Hex service id (content hash) the info is about.' }
-      },
+      properties: { serviceId: SERVICE_ID },
       required: ['serviceId'],
       additionalProperties: false
     }
   },
   {
     name: 'load_service_metadata',
-    description: 'Load the on-chain descriptive metadata (name / description / tags) published for a given service id. Each entry is inline JSON or a blake2b hash resolved from `sources`.',
+    description: 'Load the service-metadata opinions (name / description / tags, for a person) about a service id.',
     inputSchema: {
       type: 'object',
-      properties: {
-        serviceId: { type: 'string', description: 'Hex service id (content hash) the info is about.' }
-      },
+      properties: { serviceId: SERVICE_ID },
       required: ['serviceId'],
       additionalProperties: false
     }
   },
+  {
+    name: 'load_strict_definitions',
+    description: 'Load the strict definitions (tag, prose, formal), one per definition id (the id of its formal). With definitionId, only that one.',
+    inputSchema: {
+      type: 'object',
+      properties: { definitionId: ID('Optional strict definition id') },
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'load_trust_frameworks',
+    description: 'Load the dependency-trust-framework assessments of a network strict definition. A framework whose action names are not the actions of the formal is dropped.',
+    inputSchema: {
+      type: 'object',
+      properties: { definitionId: ID('The strict definition id (kind network)') },
+      required: ['definitionId'],
+      additionalProperties: false
+    }
+  },
   // ── Publish (state-mutating) tools ──────────────────────────────────────
-  // These build/submit on-chain reputation opinions via reputation-system/node.
+  // They build opinions of the new reputation layout (src/lib/registry/proofTx.mjs).
+  // They are off until CELAUT_REPUTATION_WRITES=1 (testnet or mock chain only).
   // Signing mode: WALLET_SEED set -> signed and submitted here; not set -> the unsigned
   // tx is returned, then give it back signed to submit_signed_transaction. See publish.mjs.
   {
     name: 'create_objective',
-    description: 'Publish a new Objective (problem marker) to the Celaut on-chain registry. Builds a reputation opinion and either signs + submits it (WALLET_SEED set) or returns the unsigned tx (external signing).',
+    description: 'Publish an Objective. R5 = the id of the formal (the formal is required); R9 = the canonical JSON {domain, extends, formal, name, prose, source, tags}.',
     inputSchema: {
       type: 'object',
       properties: {
-        mainBoxId: { type: 'string', description: 'Hex box id of the reputation profile box to spend from.' },
-        address: { type: 'string', description: 'External signing only (no WALLET_SEED): the P2PK address that funds the transaction. Defaults to env WALLET_ADDRESS.' },
+        ...PUBLISH_COMMON,
         name: { type: 'string', description: 'Objective name.' },
-        prose: { type: 'string', description: 'Human-readable description of the objective.' },
-        formal: { type: 'string', description: 'Optional formal/spec definition.' },
+        prose: { type: 'string', description: 'Description for a person (CommonMark).' },
+        formal: { type: 'string', description: 'The formal of the objective. Not empty: the objective id is its id.' },
         tags: { type: 'array', items: { type: 'string' }, description: 'Optional tags.' },
         domain: { type: 'string', description: 'Optional domain.' },
-        extendedObjectiveBoxIds: { type: 'array', items: { type: 'string' }, description: 'Optional parent objective box ids this extends.' },
-        sourceHash: { type: 'string', description: 'Optional hash of the source artifact.' },
-        tokenAmount: { type: 'number', description: 'Reputation tokens to allocate (default 1).' }
+        extends: { type: 'array', items: { type: 'string' }, description: 'Optional objective ids that this objective extends.' },
+        source: ID('Optional id of a file with more material')
       },
-      required: ['mainBoxId', 'name', 'prose'],
+      required: ['mainBoxId', 'name', 'prose', 'formal'],
       additionalProperties: false
     }
   },
   {
     name: 'create_coverage',
-    description: 'Publish a Coverage opinion asserting that a service can address a given Objective.',
+    description: 'Publish that a service solves an Objective (objective-coverage), or, with benchmarkId, that it RUNS that Benchmark (benchmark-runner). R9 = the service id text.',
     inputSchema: {
       type: 'object',
       properties: {
-        mainBoxId: { type: 'string', description: 'Hex box id of the reputation profile box to spend from.' },
-        address: { type: 'string', description: 'External signing only (no WALLET_SEED): the P2PK address that funds the transaction. Defaults to env WALLET_ADDRESS.' },
-        objectiveBoxId: { type: 'string', description: 'Hex box id of the Objective being covered.' },
-        benchmarkId: { type: 'string', description: 'Optional hex box id of a Benchmark of the Objective: the coverage then says the service RUNS that benchmark.' },
-        serviceId: { type: 'string', description: 'Optional service identifier providing the coverage.' },
-        tokenAmount: { type: 'number', description: 'Reputation tokens to allocate (default 1).' }
+        ...PUBLISH_COMMON,
+        objectiveId: ID('The objective id (for objective-coverage)'),
+        benchmarkId: ID('Optional benchmark id: the opinion is then a benchmark-runner'),
+        serviceId: SERVICE_ID
       },
-      required: ['mainBoxId', 'objectiveBoxId'],
+      required: ['mainBoxId', 'serviceId'],
       additionalProperties: false
     }
   },
   {
     name: 'create_benchmark',
-    description: 'Publish a Benchmark opinion defining how a given Objective is measured.',
+    description: 'Publish a Benchmark of an Objective. R5 = the objective id; the benchmark id is the id of the content.',
     inputSchema: {
       type: 'object',
       properties: {
-        mainBoxId: { type: 'string', description: 'Hex box id of the reputation profile box to spend from.' },
-        address: { type: 'string', description: 'External signing only (no WALLET_SEED): the P2PK address that funds the transaction. Defaults to env WALLET_ADDRESS.' },
-        objectiveBoxId: { type: 'string', description: 'Hex box id of the Objective being benchmarked.' },
+        ...PUBLISH_COMMON,
+        objectiveId: ID('The objective id'),
         name: { type: 'string', description: 'Benchmark name.' },
-        description: { type: 'string', description: 'Benchmark description.' },
+        description: { type: 'string', description: 'Benchmark description (CommonMark).' },
         caseDescriptors: { type: 'array', description: 'Ordered case descriptors: [{ name, description }].', items: { type: 'object' } },
         performanceMetrics: { type: 'array', description: 'Ordered metrics: [{ name, description, higherIsBetter }].', items: { type: 'object' } },
-        sourceHash: { type: 'string', description: 'Optional hash of the source artifact.' },
-        tokenAmount: { type: 'number', description: 'Reputation tokens to allocate (default 1).' }
+        source: ID('Optional id of a file with more data')
       },
-      required: ['mainBoxId', 'objectiveBoxId', 'name'],
+      required: ['mainBoxId', 'objectiveId', 'name'],
       additionalProperties: false
     }
   },
   {
     name: 'create_result',
-    description: 'Publish a Result opinion: a performance tensor submitted against a given Benchmark.',
+    description: 'Publish a Result: the measurements of a service on a Benchmark. R5 = the benchmark id. Large results use mode id.',
     inputSchema: {
       type: 'object',
       properties: {
-        mainBoxId: { type: 'string', description: 'Hex box id of the reputation profile box to spend from.' },
-        address: { type: 'string', description: 'External signing only (no WALLET_SEED): the P2PK address that funds the transaction. Defaults to env WALLET_ADDRESS.' },
-        benchmarkId: { type: 'string', description: 'Hex box id of the Benchmark.' },
-        serviceId: { type: 'string', description: 'Service identifier that produced the result.' },
+        ...PUBLISH_COMMON,
+        benchmarkId: ID('The benchmark id'),
+        serviceId: SERVICE_ID,
         data: {
           type: 'array',
-          description: 'Per-case execution data: [{ caseMeta: number[], metricsValues: number[] }].',
+          description: 'Per-case data: [{ caseMeta: number[], metricsValues: number[] }], in the order of the benchmark.',
           items: {
             type: 'object',
             properties: {
@@ -212,12 +254,96 @@ const TOOLS = [
             }
           }
         },
-        notes: { type: 'string', description: 'Optional notes.' },
-        timestamp: { type: 'number', description: 'Optional unix timestamp.' },
-        sourceHash: { type: 'string', description: 'Optional hash of the source artifact.' },
-        tokenAmount: { type: 'number', description: 'Reputation tokens to allocate (default 1).' }
+        notes: { type: 'string', description: 'Optional notes (CommonMark).' },
+        timestamp: { type: 'number', description: 'Optional unix seconds (integer).' },
+        source: ID('Optional id of a file with more data')
       },
       required: ['mainBoxId', 'benchmarkId', 'serviceId', 'data'],
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'create_strict_definition',
+    description: 'Publish a strict definition {kind, tag, prose, formal}. R5 = the id of the formal (a string). For kind network the formal is the JSON text {actions, peer_discovery, protocol}.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ...PUBLISH_COMMON,
+        kind: { type: 'string', enum: ['benchmark', 'network', 'objective'] },
+        tag: { type: 'string', description: '<kind>:<slug>, slug in lowercase letters and digits with "-".' },
+        prose: { type: 'string', description: 'Text for a person (CommonMark).' },
+        formal: { type: 'string', description: 'The formal: a string that is not empty.' }
+      },
+      required: ['mainBoxId', 'kind', 'tag', 'prose', 'formal'],
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'create_trust_framework',
+    description: 'Publish a dependency-trust-framework assessment of a network strict definition. One item per action of the formal: trust 1..3, access 1..2.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ...PUBLISH_COMMON,
+        definitionId: ID('The strict definition id (kind network)'),
+        networkFormal: { type: 'string', description: 'Optional: the formal of the definition, to check that the names are its actions.' },
+        actions: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: { name: { type: 'string' }, trust: { type: 'number' }, access: { type: 'number' } },
+            required: ['name', 'trust', 'access']
+          }
+        }
+      },
+      required: ['mainBoxId', 'definitionId', 'actions'],
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'create_service_data',
+    description: 'Publish service-data for a service id: contentHex is the bytes of a serialized celaut.Service fragment (schema, and optionally api, network, container architecture/init/resources/devices).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ...PUBLISH_COMMON,
+        serviceId: SERVICE_ID,
+        contentHex: { type: 'string', description: 'The serialized celaut.Service fragment, in base 16.' }
+      },
+      required: ['mainBoxId', 'serviceId', 'contentHex'],
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'create_service_metadata',
+    description: 'Publish service-metadata for a service id: {name, description, tags}, for a person.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ...PUBLISH_COMMON,
+        serviceId: SERVICE_ID,
+        content: {
+          type: 'object',
+          properties: { name: { type: 'string' }, description: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } } }
+        }
+      },
+      required: ['mainBoxId', 'serviceId', 'content'],
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'create_opinion',
+    description: 'Publish a generic opinion of a registry type, for example a dispute: positive false (the default here) with the same object and content as the opinion that it disputes. object and content are UTF-8 text, or base 16 with hex: true.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ...PUBLISH_COMMON,
+        type: { type: 'string', enum: Object.keys(OPINION_TYPES) },
+        object: { type: 'string', description: 'The object (R5).' },
+        content: { type: 'string', description: 'The content.' },
+        hex: { type: 'boolean', description: 'object and content are base 16 (default false: UTF-8 text).' }
+      },
+      required: ['mainBoxId', 'type', 'object', 'content'],
       additionalProperties: false
     }
   },
@@ -232,60 +358,42 @@ const TOOLS = [
       required: ['signedTransaction'],
       additionalProperties: false
     }
-  },
-  {
-    name: 'create_service_data',
-    description: 'Publish a Service Data opinion: a functional spec fragment (container / api / network) for a service id. `content` is either a JSON object (inline) or a blake2b hash string whose content lives in `sources`.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        mainBoxId: { type: 'string', description: 'Hex box id of the reputation profile box to spend from.' },
-        address: { type: 'string', description: 'External signing only (no WALLET_SEED): the P2PK address that funds the transaction. Defaults to env WALLET_ADDRESS.' },
-        serviceId: { type: 'string', description: 'Service id (content hash) the data describes.' },
-        content: { description: 'JSON object (container/api/network) OR a blake2b256 hash string (source mode).' },
-        tokenAmount: { type: 'number', description: 'Reputation tokens to allocate (default 1).' }
-      },
-      required: ['mainBoxId', 'serviceId', 'content'],
-      additionalProperties: false
-    }
-  },
-  {
-    name: 'create_service_metadata',
-    description: 'Publish a Service Metadata opinion: arbitrary descriptive JSON (or a blake2b hash) for a service id.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        mainBoxId: { type: 'string', description: 'Hex box id of the reputation profile box to spend from.' },
-        address: { type: 'string', description: 'External signing only (no WALLET_SEED): the P2PK address that funds the transaction. Defaults to env WALLET_ADDRESS.' },
-        serviceId: { type: 'string', description: 'Service id (content hash) the metadata describes.' },
-        content: { description: 'Arbitrary JSON object OR a blake2b256 hash string (source mode).' },
-        tokenAmount: { type: 'number', description: 'Reputation tokens to allocate (default 1).' }
-      },
-      required: ['mainBoxId', 'serviceId', 'content'],
-      additionalProperties: false
-    }
   }
 ];
 
+const publish = async () => import('./publish.mjs');
+
 const HANDLERS = {
+  describe_opinion_types: async () => ({
+    reputationProtocolId: REPUTATION_PROTOCOL_ID,
+    ergoTreeTemplateHash: REPUTATION_TREE_HASH,
+    types: describeOpinionTypes()
+  }),
   load_objectives: async () => loadObjectives(),
-  load_coverages: async ({ objectiveBoxId }) => loadCoverages(objectiveBoxId),
-  load_benchmarks: async ({ objectiveBoxId }) => loadBenchmarks(objectiveBoxId),
+  load_coverages: async ({ objectiveId }) => loadCoverages(objectiveId),
+  load_benchmarks: async ({ objectiveId }) => loadBenchmarks(objectiveId),
   load_results: async ({ benchmarkId }) => loadResults(benchmarkId),
   load_benchmark_coverages: async ({ benchmarkId }) => loadBenchmarkCoverages(benchmarkId),
-  load_objective_tree: async ({ objectiveBoxId, inherit }) =>
-    loadObjectiveTree(objectiveBoxId, undefined, { inherit: inherit !== false }),
+  load_objective_tree: async ({ objectiveId, inherit }) =>
+    loadObjectiveTree(objectiveId, undefined, { inherit: inherit !== false }),
   load_service_data: async ({ serviceId }) => loadServiceData(serviceId),
   load_service_metadata: async ({ serviceId }) => loadServiceMetadata(serviceId),
+  load_strict_definitions: async ({ definitionId } = {}) =>
+    definitionId ? [await loadStrictDefinition(definitionId)].filter(Boolean) : loadStrictDefinitions(),
+  load_trust_frameworks: async ({ definitionId }) =>
+    loadTrustFrameworks(definitionId, undefined, { definition: await loadStrictDefinition(definitionId) }),
   // Publish handlers lazy-import the publish surface so the read-only tools keep
   // working even if the reputation-system/node dependency is unavailable.
-  create_objective: async (args) => (await import('./publish.mjs')).createObjective(args),
-  create_coverage: async (args) => (await import('./publish.mjs')).createCoverage(args),
-  create_benchmark: async (args) => (await import('./publish.mjs')).createBenchmark(args),
-  create_result: async (args) => (await import('./publish.mjs')).createResult(args),
-  submit_signed_transaction: async (args) => (await import('./publish.mjs')).submitSignedTransaction(args),
-  create_service_data: async (args) => (await import('./publish.mjs')).createServiceData(args),
-  create_service_metadata: async (args) => (await import('./publish.mjs')).createServiceMetadata(args)
+  create_objective: async (args) => (await publish()).createObjective(args),
+  create_coverage: async (args) => (await publish()).createCoverage(args),
+  create_benchmark: async (args) => (await publish()).createBenchmark(args),
+  create_result: async (args) => (await publish()).createResult(args),
+  create_strict_definition: async (args) => (await publish()).createStrictDefinition(args),
+  create_trust_framework: async (args) => (await publish()).createTrustFramework(args),
+  create_service_data: async (args) => (await publish()).createServiceData(args),
+  create_service_metadata: async (args) => (await publish()).createServiceMetadata(args),
+  create_opinion: async (args) => (await publish()).createOpinion(args),
+  submit_signed_transaction: async (args) => (await publish()).submitSignedTransaction(args)
 };
 
 // ── Server bootstrap ───────────────────────────────────────────────────────

@@ -33,7 +33,7 @@ export function buildSearchIndex(objectives: Objective[]): void {
   indexedObjectives = objectives;
 
   miniIndex = new MiniSearch<Objective>({
-    idField: 'boxId',
+    idField: 'id',
     fields: [...SEARCH_FIELDS],
     extractField,
     searchOptions: {
@@ -92,7 +92,7 @@ export function searchObjectives(query: string): Objective[] {
 
   const hits = miniIndex.search(trimmed);
   if (hits.length > 0) {
-    const byId = new Map(indexedObjectives.map((objective) => [objective.boxId, objective]));
+    const byId = new Map(indexedObjectives.map((objective) => [objective.id, objective]));
     return hits.map((hit) => byId.get(String(hit.id))).filter((objective): objective is Objective => Boolean(objective));
   }
 

@@ -13,7 +13,7 @@ export interface ShareConfig {
   /** Human-readable objective name. */
   objectiveName: string;
   /** Objective box id — used to build a deep link to the objective. */
-  objectiveBoxId: string;
+  objectiveId: string;
   /** Optional prose/description, trimmed into the message. */
   description?: string;
   /** Override the base URL (defaults to the current origin). */
@@ -26,8 +26,8 @@ function defaultBaseUrl(): string {
 }
 
 /** Build a deep link to an objective: `<origin>?objective=<boxId>`. */
-export function getObjectiveUrl(objectiveBoxId: string, baseUrl: string = defaultBaseUrl()): string {
-  return `${baseUrl}?objective=${encodeURIComponent(objectiveBoxId)}`;
+export function getObjectiveUrl(objectiveId: string, baseUrl: string = defaultBaseUrl()): string {
+  return `${baseUrl}?objective=${encodeURIComponent(objectiveId)}`;
 }
 
 /** Compose the standardized share message for an objective. */
@@ -41,7 +41,7 @@ function generateShareMessage(objectiveName: string, description?: string): stri
 /** Twitter/X web-intent share URL. */
 export function getTwitterShareUrl(config: ShareConfig): string {
   const message = generateShareMessage(config.objectiveName, config.description);
-  const url = getObjectiveUrl(config.objectiveBoxId, config.baseUrl);
+  const url = getObjectiveUrl(config.objectiveId, config.baseUrl);
   const params = new URLSearchParams({ text: `${message}\n\n${url}` });
   return `https://twitter.com/intent/tweet?${params.toString()}`;
 }
@@ -49,13 +49,13 @@ export function getTwitterShareUrl(config: ShareConfig): string {
 /** Telegram share URL with pre-filled text. */
 export function getTelegramShareUrl(config: ShareConfig): string {
   const message = generateShareMessage(config.objectiveName, config.description);
-  const url = getObjectiveUrl(config.objectiveBoxId, config.baseUrl);
+  const url = getObjectiveUrl(config.objectiveId, config.baseUrl);
   return `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(message)}`;
 }
 
 /** LinkedIn offsite share URL. */
 export function getLinkedInShareUrl(config: ShareConfig): string {
-  const url = getObjectiveUrl(config.objectiveBoxId, config.baseUrl);
+  const url = getObjectiveUrl(config.objectiveId, config.baseUrl);
   const message = generateShareMessage(config.objectiveName, config.description);
   const params = new URLSearchParams({
     url,
@@ -83,7 +83,7 @@ export function getShareUrl(platform: SharePlatform, config: ShareConfig): strin
 /** Plain shareable text for copy-to-clipboard (message + deep link). */
 export function getShareText(config: ShareConfig): string {
   const message = generateShareMessage(config.objectiveName, config.description);
-  const url = getObjectiveUrl(config.objectiveBoxId, config.baseUrl);
+  const url = getObjectiveUrl(config.objectiveId, config.baseUrl);
   return `${message}\n\n${url}`;
 }
 

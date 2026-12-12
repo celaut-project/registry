@@ -29,13 +29,13 @@ export interface DataProvider {
   hydrateObjective(objective: Objective): Promise<void>;
 
   /** Load coverages for a given objective box ID. */
-  loadCoverages(objectiveBoxId: string): Promise<Coverage[]>;
+  loadCoverages(objectiveId: string): Promise<Coverage[]>;
 
   /** Load coverages that target a given benchmark ID. */
   loadBenchmarkCoverages(benchmarkId: string): Promise<Coverage[]>;
 
   /** Load benchmarks for a given objective box ID. */
-  loadBenchmarks(objectiveBoxId: string): Promise<Benchmark[]>;
+  loadBenchmarks(objectiveId: string): Promise<Benchmark[]>;
 
   /** Load results for a given benchmark ID. */
   loadResults(benchmarkId: string): Promise<Result[]>;

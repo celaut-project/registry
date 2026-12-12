@@ -74,13 +74,13 @@
     currentSort
   );
 
-  $: selectedObjectives = $objectives.filter((s) => selectedIds.has(s.boxId));
+  $: selectedObjectives = $objectives.filter((s) => selectedIds.has(s.id));
   $: hasActiveFilters = !!$searchQuery || activeCategory !== 'all' || minRepErg > 0;
 
   function handleCompareToggle(e: CustomEvent<{ objective: Objective; selected: boolean }>) {
     const { objective, selected } = e.detail;
-    if (selected) selectedIds.add(objective.boxId);
-    else selectedIds.delete(objective.boxId);
+    if (selected) selectedIds.add(objective.id);
+    else selectedIds.delete(objective.id);
     selectedIds = new Set(selectedIds); // trigger reactivity
   }
 
@@ -177,11 +177,11 @@
   </div>
 {:else}
   <div class="objectives-grid">
-    {#each displayedObjectives as objective (objective.boxId)}
+    {#each displayedObjectives as objective (objective.id)}
       <ObjectiveCard
         {objective}
         selectable={compareMode}
-        selected={selectedIds.has(objective.boxId)}
+        selected={selectedIds.has(objective.id)}
         onClick={() => onSelectObjective(objective)}
         on:compare={handleCompareToggle}
       />

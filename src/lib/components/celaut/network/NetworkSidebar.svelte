@@ -66,13 +66,13 @@
         {searchQuery ? 'No matching networks' : 'No network definitions yet'}
       </p>
     {:else}
-      {#each networks as def (def.boxId)}
+      {#each networks as def (def.id)}
         <button
           type="button"
           class="sidebar__item"
-          class:sidebar__item--active={selectedBoxId === def.boxId}
+          class:sidebar__item--active={selectedBoxId === def.id}
           role="option"
-          aria-selected={selectedBoxId === def.boxId}
+          aria-selected={selectedBoxId === def.id}
           on:click={() => dispatch('select', def)}
         >
           <span class="sidebar__item-tag">{def.content.tag}</span>

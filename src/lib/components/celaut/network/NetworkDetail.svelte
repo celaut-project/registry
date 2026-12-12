@@ -6,7 +6,7 @@
    * normalized action chips, and an Explorer link.
    */
   import type { StrictDefinitionBox } from '$lib/types';
-  import { isNetworkDefinition } from '$lib/strictDefinition';
+  import { isNetworkDefinition, networkSpecOf } from '$lib/strictDefinition';
   import ExplorerLink from '../ExplorerLink.svelte';
   import InfoTip from '../InfoTip.svelte';
   import DetailDialog from './DetailDialog.svelte';
@@ -17,7 +17,7 @@
 
   // Action entries as [name, description] pairs for iteration.
   $: actionEntries = isNetworkDefinition(network.content)
-    ? Object.entries(network.content.formal.actions)
+    ? Object.entries(networkSpecOf(network.content)?.actions ?? {})
     : [];
 </script>
 
@@ -63,7 +63,7 @@
 
   <!-- Formal specification -->
   {#if isNetworkDefinition(network.content)}
-    {@const spec = network.content.formal}
+    {@const spec = networkSpecOf(network.content) ?? { protocol: '', peerDiscovery: '', actions: {} }}
     <dl class="detail-card__spec">
       <div class="detail-card__spec-row">
         <dt>
@@ -113,7 +113,7 @@
   {/if}
 
   {#if isNetworkDefinition(network.content)}
-    {@const spec = network.content.formal}
+    {@const spec = networkSpecOf(network.content) ?? { protocol: '', peerDiscovery: '', actions: {} }}
     <dl class="dlg-meta">
       <div class="dlg-meta__row">
         <dt>Protocol</dt>
