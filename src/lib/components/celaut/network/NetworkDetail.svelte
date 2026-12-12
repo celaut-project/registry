@@ -28,11 +28,11 @@
       <span class="detail-card__tag">{network.content.name}</span>
       <ExplorerLink
         boxId={network.boxId}
-        liveTooltip="View Strict Definition box on Explorer"
+        liveTooltip="View network definition box on Explorer"
       />
       <InfoTip title="What is a network definition?">
         <p>
-          A <strong>network definition</strong> is a brand-free Strict Definition
+          A <strong>network definition</strong> is a brand-free definition
           that pins down one communication domain a service can reach — its
           protocol, how peers are discovered, and the fundamental actions
           performed on it.

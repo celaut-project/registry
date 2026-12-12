@@ -22,6 +22,7 @@
   import { formatMetricValue } from '$lib/scoring';
   import { openForum } from '$lib/components/celaut/forumSidebar';
   import { topicOfId } from '$lib/forumTopic';
+  import ContentLinkField from './ContentLinkField.svelte';
 
   import type { Objective, Benchmark, Coverage } from '$lib/types';
   import type { FileSource } from 'source-application';
@@ -81,9 +82,11 @@
   export let showCreateBenchmarkForm = false;
   export let benchmarkName = '';
   export let benchmarkDescription = '';
-  export let benchmarkMetrics: { name: string; description: string; higherIsBetter: boolean }[] = [];
-  export let benchmarkDescriptors: { name: string; description: string }[] = [];
+  export let benchmarkMetrics: { name: string; description: string; unit: string; higherIsBetter: boolean }[] = [];
+  export let benchmarkDescriptors: { name: string; description: string; unit: string }[] = [];
   export let benchmarkSourceHash = '';
+  export let benchmarkContentLink = '';
+  export let benchmarkContentManifest = false;
   export let benchmarkSubmitting = false;
   export let expandedAllCases: Record<string, boolean> = {};
 
@@ -436,7 +439,7 @@
           </div>
           <div class="form-group">
             <div class="form-label">Performance metrics <span class="text-red-500">*</span></div>
-            <p class="form-hint">Each metric is an axis of measurement (e.g. <code>accuracy ↑</code>, <code>latency_ms ↓</code>). At least one is required.</p>
+            <p class="form-hint">Each metric is an axis of measurement (e.g. <code>latency ↓</code> in <code>microsecond</code>). It has a unit, and the values of a result are integers in that unit. At least one is required.</p>
             <div class="bench-row-list">
               {#each benchmarkMetrics as metric, i}
                 <div class="bench-row">
@@ -451,6 +454,13 @@
                     bind:value={metric.description}
                     placeholder="description (optional)"
                     aria-label="Metric description"
+                  />
+                  <input
+                    class="form-input bench-row-unit"
+                    bind:value={metric.unit}
+                    placeholder="unit (e.g. microsecond)"
+                    aria-label="Metric unit"
+                    required
                   />
                   <div class="form-toggle-group bench-row-toggle">
                     <button
@@ -478,7 +488,7 @@
           </div>
           <div class="form-group">
             <div class="form-label">Case descriptors</div>
-            <p class="form-hint">Optional problem-space dimensions (e.g. <code>batch_size</code>, <code>context_tokens</code>). Each result case must provide a value per descriptor.</p>
+            <p class="form-hint">Optional problem-space dimensions (e.g. <code>batch_size</code> in <code>byte</code>). Each has a unit. Each result case must provide an integer per descriptor.</p>
             <div class="bench-row-list">
               {#each benchmarkDescriptors as descriptor, i}
                 <div class="bench-row">
@@ -493,6 +503,13 @@
                     bind:value={descriptor.description}
                     placeholder="description (optional)"
                     aria-label="Descriptor description"
+                  />
+                  <input
+                    class="form-input bench-row-unit"
+                    bind:value={descriptor.unit}
+                    placeholder="unit (e.g. byte)"
+                    aria-label="Descriptor unit"
+                    required
                   />
                   <button
                     type="button"
@@ -513,6 +530,9 @@
               bind:value={benchmarkSourceHash}
               placeholder="Blake2b256 hash of off-chain source file"
             />
+          </div>
+          <div class="form-group">
+            <ContentLinkField id="bench-content-link" bind:link={benchmarkContentLink} bind:manifest={benchmarkContentManifest} />
           </div>
           <button type="submit" class="submit-btn" disabled={benchmarkSubmitting}>
             {#if benchmarkSubmitting}
@@ -1431,7 +1451,7 @@
   }
   .bench-row {
     display: grid;
-    grid-template-columns: minmax(8rem, 1fr) minmax(8rem, 1.4fr) auto auto;
+    grid-template-columns: minmax(7rem, 1fr) minmax(7rem, 1.4fr) minmax(6rem, 0.8fr) auto auto;
     gap: 0.5rem;
     align-items: center;
   }

@@ -36,6 +36,8 @@
   import ObjectiveDetailView from "$lib/components/celaut/ObjectiveDetailView.svelte";
   import { openForum } from "$lib/components/celaut/forumSidebar";
   import { relationTopicOfObjectives } from "$lib/forumTopic";
+  import { contentSourceOf } from "$lib/contentSourceOffer";
+  import ContentLinkField from "$lib/components/celaut/ContentLinkField.svelte";
   import { toasts } from "$lib/components/celaut/toastStore";
   import { portal } from "$lib/actions/portal";
 
@@ -165,22 +167,26 @@
   // aligned with current Benchmark/BenchmarkCreationInput shape in types.ts.
   let benchmarkName = "";
   let benchmarkDescription = "";
-  let benchmarkMetrics: { name: string; description: string; higherIsBetter: boolean }[] = [
-    { name: "", description: "", higherIsBetter: true }
+  let benchmarkMetrics: { name: string; description: string; unit: string; higherIsBetter: boolean }[] = [
+    { name: "", description: "", unit: "", higherIsBetter: true }
   ];
-  let benchmarkDescriptors: { name: string; description: string }[] = [];
+  let benchmarkDescriptors: { name: string; description: string; unit: string }[] = [];
   let benchmarkSourceHash = "";
+  let benchmarkContentLink = "";
+  let benchmarkContentManifest = false;
+  let objectiveContentLink = "";
+  let objectiveContentManifest = false;
   let benchmarkSubmitting = false;
   let relatedObjectiveBoxIds: string[] = [];
 
   function addBenchmarkMetric() {
-    benchmarkMetrics = [...benchmarkMetrics, { name: "", description: "", higherIsBetter: true }];
+    benchmarkMetrics = [...benchmarkMetrics, { name: "", description: "", unit: "", higherIsBetter: true }];
   }
   function removeBenchmarkMetric(i: number) {
     benchmarkMetrics = benchmarkMetrics.filter((_, idx) => idx !== i);
   }
   function addBenchmarkDescriptor() {
-    benchmarkDescriptors = [...benchmarkDescriptors, { name: "", description: "" }];
+    benchmarkDescriptors = [...benchmarkDescriptors, { name: "", description: "", unit: "" }];
   }
   function removeBenchmarkDescriptor(i: number) {
     benchmarkDescriptors = benchmarkDescriptors.filter((_, idx) => idx !== i);
@@ -937,6 +943,15 @@
     if (!requireProfileForWrite()) { submitError = !$walletConnected ? "Connect your wallet first." : "Create a reputation profile first."; return; }
     if (!newObjectiveName.trim()) { submitError = "Name is required."; validationErrors = { name: "Objective name is required." }; return; }
 
+    let contentSource;
+    try {
+      contentSource = contentSourceOf(objectiveContentLink, objectiveContentManifest, $reputation_proof);
+    } catch (e: any) {
+      submitError = e.message;
+      toasts.error(e.message);
+      return;
+    }
+
     submitting = true;
     submitError = null;
     submitTx = null;
@@ -951,6 +966,7 @@
         sourceHash: "",
         tokenAmount: 1,
         mainBox: currentMainBox(),
+        contentSource,
       });
       submitTx = txId;
       await refreshObjectives();
@@ -960,6 +976,8 @@
       newObjectiveFormal = '';
       newObjectiveDomain = '';
       newObjectiveTags = '';
+      objectiveContentLink = '';
+      objectiveContentManifest = false;
       prefillRelatedBoxIds = [];
       relatedObjectiveBoxIds = [];
     } catch (e: any) {
@@ -981,17 +999,29 @@
       return;
     }
     const cleanedMetrics = benchmarkMetrics
-      // The form has no unit input yet: the writer refuses an empty unit.
-      .map((m) => ({ name: m.name.trim(), description: m.description.trim(), unit: ((m as { unit?: string }).unit ?? '').trim(), higherIsBetter: !!m.higherIsBetter }))
+      .map((m) => ({ name: m.name.trim(), description: m.description.trim(), unit: m.unit.trim(), higherIsBetter: !!m.higherIsBetter }))
       .filter((m) => m.name);
     if (cleanedMetrics.length === 0) {
       toasts.error("At least one performance metric is required.");
       return;
     }
     const cleanedDescriptors = benchmarkDescriptors
-      .map((d) => ({ name: d.name.trim(), description: d.description.trim(), unit: ((d as { unit?: string }).unit ?? '').trim() }))
+      .map((d) => ({ name: d.name.trim(), description: d.description.trim(), unit: d.unit.trim() }))
       .filter((d) => d.name);
+    const missingUnit = [...cleanedMetrics.map((m) => ({ ...m, what: "metric" })), ...cleanedDescriptors.map((d) => ({ ...d, what: "case descriptor" }))].find((x) => !x.unit);
+    if (missingUnit) {
+      toasts.error(`The ${missingUnit.what} "${missingUnit.name}" needs a unit (for example microsecond or byte).`);
+      return;
+    }
     if (!requireProfileForWrite()) {
+      return;
+    }
+
+    let contentSource;
+    try {
+      contentSource = contentSourceOf(benchmarkContentLink, benchmarkContentManifest, $reputation_proof);
+    } catch (e: any) {
+      toasts.error(e.message);
       return;
     }
 
@@ -1004,15 +1034,18 @@
         caseDescriptors: cleanedDescriptors,
         performanceMetrics: cleanedMetrics,
         sourceHash: benchmarkSourceHash.trim() || undefined,
-        mainBox: currentMainBox()
+        mainBox: currentMainBox(),
+        contentSource
       });
       await refreshObjectives(selectedObjective.id);
       toasts.success($demoMode ? "Benchmark created (demo mode)." : "Benchmark published on-chain.");
       benchmarkName = "";
       benchmarkDescription = "";
-      benchmarkMetrics = [{ name: "", description: "", higherIsBetter: true }];
+      benchmarkMetrics = [{ name: "", description: "", unit: "", higherIsBetter: true }];
       benchmarkDescriptors = [];
       benchmarkSourceHash = "";
+      benchmarkContentLink = "";
+      benchmarkContentManifest = false;
       detailTab = "benchmarks";
     } catch (e: any) {
       toasts.error(e?.message || "Benchmark creation failed.");
@@ -1482,6 +1515,8 @@
         bind:benchmarkMetrics
         bind:benchmarkDescriptors
         bind:benchmarkSourceHash
+        bind:benchmarkContentLink
+        bind:benchmarkContentManifest
         bind:benchmarkSubmitting
         bind:expandedAllCases
         {backToGallery}
@@ -1805,6 +1840,9 @@
               <div class="form-group">
                 <label class="form-label" for="objective-tags">Tags <span class="text-muted-foreground font-normal text-xs">(comma-separated)</span></label>
                 <input id="objective-tags" class="form-input" bind:value={newObjectiveTags} placeholder="trading, gold, bitcoin" />
+              </div>
+              <div class="form-group">
+                <ContentLinkField id="objective-content-link" bind:link={objectiveContentLink} bind:manifest={objectiveContentManifest} label="Link to the content (optional, for an objective of more than 2048 bytes)" />
               </div>
 
               <SubmitFormEnhancements

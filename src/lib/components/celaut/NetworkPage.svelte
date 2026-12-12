@@ -106,7 +106,7 @@
 
   // ── Create network ──────────────────────────────────────────────────────────
   async function handleCreateNetwork(formData: {
-    slug: string;
+    name: string;
     prose: string;
     protocol: string;
     peerDiscovery: string;
@@ -117,7 +117,7 @@
       return;
     }
     try {
-      const def = makeNetworkDefinition(formData.slug, formData.prose, {
+      const def = makeNetworkDefinition(formData.name, formData.prose, {
         protocol: formData.protocol,
         peerDiscovery: formData.peerDiscovery,
         actions: formData.actions

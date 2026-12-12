@@ -6,7 +6,7 @@
    * celaut.Service fragment. The registry has no protobuf encoder yet, so a live
    * publish needs those bytes in base 16 (the "serialized fragment" toggle). The
    * structured fields (prose, container, api, network; network items are inline
-   * {tags} or strict definition ids) only work in demo mode.
+   * {tags} or network definition ids) only work in demo mode.
    * Service Metadata is a JSON textarea; only name, description and tags are published.
    * The mode (inline, or id when the box would pass 4096 bytes) is selected by size.
    */
@@ -243,7 +243,7 @@
 
   function selectNetwork(def: NetworkDefinitionBox) {
     if (selectedNetworkItemIdx === null) return;
-    // A ref item holds the id of the strict definition (the id of its formal), not a box id.
+    // A ref item holds the id of the network definition (the id of its formal), not a box id.
     networkItems[selectedNetworkItemIdx] = { type: 'ref', boxId: def.id, resolvedDef: def };
     networkItems = [...networkItems];
     showNetworkSelector = false;
@@ -338,7 +338,7 @@
               <span class="sif-net-badge sif-net-badge-ref">ref</span>
               <input class="sif-input sif-net-boxid"
                 bind:value={item.boxId}
-                placeholder="Strict definition id (<type>:<digest>)"
+                placeholder="Network definition id (<type>:<digest>)"
                 on:blur={() => resolveRefNetwork(i)}
               />
               <button type="button" class="sif-net-browse" on:click={() => openNetworkSelector(i)}>Browse</button>

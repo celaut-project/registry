@@ -9,11 +9,11 @@
   import InfoTip from '../InfoTip.svelte';
 
   const dispatch = createEventDispatcher<{
-    submit: { slug: string; prose: string; protocol: string; peerDiscovery: string; actions: Record<string, string> };
+    submit: { name: string; prose: string; protocol: string; peerDiscovery: string; actions: Record<string, string> };
     cancel: void;
   }>();
 
-  let slug = '';
+  let name = '';
   let prose = '';
   let protocol = '';
   let peerDiscovery = '';
@@ -44,18 +44,18 @@
   }
 
   function handleSubmit() {
-    const trimmedSlug = slug.trim();
+    const trimmedName = name.trim();
     const trimmedProse = prose.trim();
     const trimmedProtocol = protocol.trim();
     const trimmedPeer = peerDiscovery.trim();
     const actions = collectActions();
 
-    if (!trimmedSlug || !trimmedProse || !trimmedProtocol || !trimmedPeer) return;
+    if (!trimmedName || !trimmedProse || !trimmedProtocol || !trimmedPeer) return;
     if (Object.keys(actions).length === 0) return;
 
     submitting = true;
     dispatch('submit', {
-      slug: trimmedSlug,
+      name: trimmedName,
       prose: trimmedProse,
       protocol: trimmedProtocol,
       peerDiscovery: trimmedPeer,
@@ -69,7 +69,7 @@
     dispatch('cancel');
   }
 
-  $: isValid = slug.trim() && prose.trim() && protocol.trim() && peerDiscovery.trim() &&
+  $: isValid = name.trim() && prose.trim() && protocol.trim() && peerDiscovery.trim() &&
     actionRows.some(r => r.name.trim());
 </script>
 
@@ -81,20 +81,20 @@
 
   <form class="create-card__form" on:submit|preventDefault={handleSubmit}>
     <div class="field">
-      <label class="field__label" for="create-slug">
-        Slug
+      <label class="field__label" for="create-name">
+        Name
         <span class="field__required" aria-label="required">*</span>
       </label>
       <input
-        id="create-slug"
+        id="create-name"
         class="field__input"
         type="text"
-        bind:value={slug}
-        placeholder="e.g. celaut-comm-domain"
+        bind:value={name}
+        placeholder="e.g. Celaut communication domain"
         autocomplete="off"
         spellcheck="false"
       />
-      <span class="field__hint">Lowercase kebab-case identifier</span>
+      <span class="field__hint">A short name, for a person</span>
     </div>
 
     <div class="field">

@@ -14,6 +14,8 @@
   import { walletConnected } from 'wallet-svelte-component';
   import { reputation_proof, explorer_uri, source_explorer_url, web_explorer_uri_token } from '$lib/common/store';
   import { openForum } from './forumSidebar';
+  import ContentLinkField from './ContentLinkField.svelte';
+  import { contentSourceOf } from '$lib/contentSourceOffer';
   import { topicOfId } from '$lib/forumTopic';
   // Result submission routes through the data facade so the same call path
   // works in demo mode (mockDb) and live mode (ergoProvider → create_opinion).
@@ -71,6 +73,8 @@
   const emptyCase = (): DraftCase => ({ caseMeta: {}, metricsValues: {} });
   let submitCases: DraftCase[] = [emptyCase()];
   let submitNotes = '';
+  let submitContentLink = '';
+  let submitContentManifest = false;
   let submitSourceHash = '';
   let submitting = false;
 
@@ -286,8 +290,8 @@
           return;
         }
         const n = Number(raw);
-        if (!Number.isFinite(n)) {
-          toasts.error(`${caseLabel}Metric "${metrics[i].name}" must be a number.`);
+        if (!/^-?\d+$/.test(raw) || !Number.isSafeInteger(n)) {
+          toasts.error(`${caseLabel}Metric "${metrics[i].name}" must be an integer in ${metrics[i].unit || 'its unit'}.`);
           return;
         }
         metricsValues.push(n);
@@ -301,8 +305,8 @@
           return;
         }
         const n = Number(raw);
-        if (!Number.isFinite(n)) {
-          toasts.error(`${caseLabel}Case descriptor "${descriptors[i].name}" must be a number.`);
+        if (!/^-?\d+$/.test(raw) || !Number.isSafeInteger(n)) {
+          toasts.error(`${caseLabel}Case descriptor "${descriptors[i].name}" must be an integer in ${descriptors[i].unit || 'its unit'}.`);
           return;
         }
         caseMeta.push(n);
@@ -325,6 +329,14 @@
       }
     }
 
+    let contentSource;
+    try {
+      contentSource = contentSourceOf(submitContentLink, submitContentManifest, $reputation_proof);
+    } catch (error: any) {
+      toasts.error(error.message);
+      return;
+    }
+
     submitting = true;
     try {
       const txId = await createResult({
@@ -335,7 +347,8 @@
         timestamp: Math.floor(Date.now() / 1000),
         sourceHash: submitSourceHash.trim() || undefined,
         tokenAmount: 1,
-        mainBox: $reputation_proof ? getMainReputationBox($reputation_proof) : undefined
+        mainBox: $reputation_proof ? getMainReputationBox($reputation_proof) : undefined,
+        contentSource
       });
 
       toasts.success($demoMode ? 'Result submitted (demo mode).' : 'Result published on-chain.');
@@ -345,6 +358,8 @@
       resetSubmitCases();
       submitNotes = '';
       submitSourceHash = '';
+      submitContentLink = '';
+      submitContentManifest = false;
     } catch (error: any) {
       toasts.error(error?.message || 'Result submission failed.');
     } finally {
@@ -816,7 +831,7 @@
                         {#each descriptors as d, i}
                           <div class="form-row">
                             <label class="form-label" for="result-case-{benchmark.id}-{c}-{i}">
-                              Case · <code>{d.name}</code>
+                              Case · <code>{d.name}</code>{#if d.unit} <span class="form-hint-inline">({d.unit})</span>{/if}
                               {#if d.description}<span class="form-hint-inline">— {d.description}</span>{/if}
                               <span class="text-red-500">*</span>
                             </label>
@@ -824,9 +839,9 @@
                               id="result-case-{benchmark.id}-{c}-{i}"
                               class="form-input"
                               type="number"
-                              step="any"
+                              step="1"
                               bind:value={draftCase.caseMeta[i]}
-                              placeholder="numeric value"
+                              placeholder={d.unit ? `integer, in ${d.unit}` : 'integer'}
                               required
                             />
                           </div>
@@ -834,16 +849,16 @@
                         {#each metrics as m, i}
                           <div class="form-row">
                             <label class="form-label" for="result-metric-{benchmark.id}-{c}-{i}">
-                              Metric · <code>{m.name}</code> {m.higherIsBetter ? '↑' : '↓'}
+                              Metric · <code>{m.name}</code> {m.higherIsBetter ? '↑' : '↓'}{#if m.unit} <span class="form-hint-inline">({m.unit})</span>{/if}
                               <span class="text-red-500">*</span>
                             </label>
                             <input
                               id="result-metric-{benchmark.id}-{c}-{i}"
                               class="form-input"
                               type="number"
-                              step="any"
+                              step="1"
                               bind:value={draftCase.metricsValues[i]}
-                              placeholder={m.description || 'numeric value'}
+                              placeholder={m.unit ? `integer, in ${m.unit}` : (m.description || 'integer')}
                               required
                             />
                           </div>
@@ -865,6 +880,10 @@
                     <div class="form-row">
                       <label class="form-label" for="result-source-{benchmark.id}">Source hash (optional)</label>
                       <input id="result-source-{benchmark.id}" class="form-input" bind:value={submitSourceHash} placeholder="Blake2b256 hash of off-chain source file" />
+                    </div>
+
+                    <div class="form-row">
+                      <ContentLinkField id="result-content-link-{benchmark.id}" bind:link={submitContentLink} bind:manifest={submitContentManifest} />
                     </div>
 
                     <div class="form-actions">
