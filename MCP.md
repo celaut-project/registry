@@ -54,10 +54,12 @@ is optional (the default explorer API is used when it is omitted). Run
 The registry reads the layout of the new reputation proof contract: R4 is the
 blake2b-256 digest of the formal of each opinion type (`descriptors/opinion_types/`),
 and every reference is an id `<type>:<digest>`, not a box id. Call
-`describe_opinion_types` to get each type with its id, R4 and descriptor text.
+`list_types` to get each type with its id and R4, and `describe_opinion_types` to get the
+descriptor text of each type. Call `compute_type_id` to get the id of a formal that you
+write.
 
 Most tools require an `objectiveId` or `benchmarkId`, and **only `load_objectives`
-(and `describe_opinion_types`, `load_network_definitions`) take no arguments**. So every
+(and `list_types`, `describe_opinion_types`, `load_network_definitions`) take no arguments**. So every
 session starts by listing objectives and picking an objective id from the results:
 
 ```
@@ -189,9 +191,24 @@ derived here.
 - `load_trust_frameworks { networkId }`: the assessments of a network definition; a
   framework whose action names are not the actions of the formal is dropped.
 
+### `list_types`
+
+No args. Returns the nine types of the registry in short form:
+`[{ name, id, r4, file, tags, prose }]`. `id` is `<Hash.type>:<digest>` of the formal of
+the type. R4 of an opinion of the type is the digest alone.
+
 ### `describe_opinion_types`
 
 No args. Returns `{ reputationProtocolId, ergoTreeTemplateHash, types: [{ name, id, r4, file, descriptor }] }`.
+`descriptor` is the text of the descriptor file, with the formal.
+
+### `compute_type_id`
+
+`{ descriptor }` or `{ formal }` (one of them). `descriptor` is the text of a descriptor file
+(the line `tags:`, the prose, the line `=== formal`, the formal). `formal` is the formal alone.
+Returns `{ id, r4, bytes, known }`: the id of the formal, the digest alone, the size of the
+formal in bytes, and the name of the registry type that has this id (or `null`). The tool
+does not use the network.
 
 ### `load_objective_tree`
 
@@ -313,6 +330,8 @@ id that is not `<type>:<digest>`; nothing is published then.
 `npx vitest run mcp src/lib/registry` runs these files. Nothing is signed with a
 real key and nothing is broadcast.
 
+- `mcp/types.test.mjs`: `list_types` gives the nine types, and `compute_type_id` gives the id
+  of each descriptor file and of its formal alone.
 - `mcp/publish.test.mjs`: mocked `fetch` and mocked `publishOpinionWithSigner`,
   public BIP-39 test seed. It checks signer selection, the reserve box checks, the
   R4/R5/R9 of each upload, the dispute action and `submit_signed_transaction`.

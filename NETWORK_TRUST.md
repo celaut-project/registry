@@ -11,7 +11,7 @@ boxes on Ergo:
 
 ## 1. Network Definition (the *what*)
 
-A **Network Definition** is a *Strict Definition* — an improvable, brand-free
+A **Network Definition** is an improvable, brand-free
 formalization of a single communication domain. It answers *what this network
 is*, with three fields:
 

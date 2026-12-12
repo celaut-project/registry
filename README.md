@@ -122,6 +122,11 @@ link (`ContentSourceOffer` in `src/lib/types.ts`), after the opinion. If the off
 the proof that paid the opinion, wait until the opinion is confirmed: the opinion spent
 the reserve box of that proof.
 
+In the interface, the forms of an objective, a benchmark and a result have the optional
+field "Link to the content" (`ContentLinkField.svelte`). The forms of a benchmark have a
+`unit` for each metric and each case descriptor, and the form of a result takes integers.
+The form of a network definition asks for a name.
+
 Many publishers can publish on one objective (one formal): the reader groups the
 opinions by object and weighs them by amount and polarity. The registry publishes its
 opinions with `locked = false` (the author can change them).
@@ -226,7 +231,8 @@ discovery always starts the same way:
 1. **`load_objectives`** (no args) → pick an `id` from the returned objectives.
 2. **`load_objective_tree`** `{ objectiveId }` → the whole tree (coverages, benchmarks, results) in one call.
 
-`describe_opinion_types` returns each type with its id, R4 and descriptor text.
+`list_types` returns each type with its id and R4, `describe_opinion_types` adds the descriptor
+text, and `compute_type_id` gives the id of a formal.
 
 See [MCP.md](./MCP.md) for the full tool signatures and a worked example.
 
@@ -234,17 +240,27 @@ See [MCP.md](./MCP.md) for the full tool signatures and a worked example.
 
 ## Comments with Forum Application
 
-Any Service, Objective, Result, Benchmark or Coverage can have on-chain discussion:
+Any Service, Objective, Result or Benchmark can have on-chain discussion. The id of a topic
+is `Hash.type` then the digest of the thing, in base 16 (`topicOfId` in
+`src/lib/forumTopic.ts`):
+
+| Thing | Topic |
+| --- | --- |
+| Objective | its id (the id of its formal), with no colon |
+| Benchmark, Result | its id (the id of its content), with no colon |
+| Service | its id, with no colon |
+| Relation of two objectives | `topicIdFromPair` of the two objects (32 bytes each), in the order of their bytes |
+
+The topic of a relation does not depend on the order of the two objectives or on a block
+height. A box id is never a topic.
 
 ```svelte
 <script>
   import { Forum } from 'forum-application';
+  import { topicOfId } from '$lib/forumTopic';
 </script>
 
-<Forum 
-  topicIdentifier={currentBoxId}  // or service_id ... 
-  reputationTokenId={globalRepToken}
-/>
+<Forum topic_id={topicOfId(objective.id)} />
 ```
 
 ---
