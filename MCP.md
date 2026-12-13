@@ -289,7 +289,7 @@ The mode comes from the environment of the server.
 2. **External signature.** `WALLET_SEED` is not set. The tool builds the same
    transaction but does not sign it, and returns it:
    `{ mode: "external", submitted: false, unsignedTransaction }`
-   (an unsigned EIP-12 transaction, `UnsignedSigner.finalize` in `reputation-system/node` returns Fleet SDK `builtTx.toEIP12Object()`). The
+   (an unsigned EIP-12 transaction, `UnsignedSigner.finalize` in `sigma-reputation-system/node` returns Fleet SDK `builtTx.toEIP12Object()`). The
    address that funds it is the `address` argument, or `WALLET_ADDRESS`. Sign
    it outside the server. An agent that has the Celaut Nodo can use
    `nodo sign ...`; Nautilus, ErgoPay or any other Ergo signer also work. Then
@@ -316,7 +316,7 @@ id that is not `<type>:<digest>`; nothing is published then.
 - What goes on chain (R4, R5, R6, R9) is built by the `build*Opinion` functions in
   `src/lib/registry/core.mjs`. The web app (`src/lib/ergoProvider.ts`) uses the same
   functions.
-- The transaction is built by `create_opinion_with_signer` of `reputation-system/node`,
+- The transaction is built by `create_opinion_with_signer` of `sigma-reputation-system/node`,
   through `src/lib/registry/opinionTx.mjs`, also used by the web app. The signers
   (`SeedSigner`, `UnsignedSigner`) come from the same entry. For a content that is
   bytes, `opinionTx.mjs` uses a local builder of the same transaction (the library
@@ -349,12 +349,12 @@ to end, because that needs a node to accept the transaction.
 
 ## Inheritance of MCPs from the libraries (forum-application, source-application)
 
-`TODO.md` asks that `reputation-system`, `forum-application` and
+`TODO.md` asks that `sigma-reputation-system`, `forum-application` and
 `source-application` get publish actions in their own MCPs, and that apps like
 this registry inherit them. Those repositories are not in this workspace. This
 is what is visible from the installed packages (`node_modules`, `package.json`):
 
-- `reputation-system` exports a Node entry, `reputation-system/node`, with the
+- `sigma-reputation-system` exports a Node entry, `sigma-reputation-system/node`, with the
   `Signer` abstraction (`SeedSigner`, `UnsignedSigner`), `create_opinion_with_signer`
   and `create_proof_with_signer`. This registry uses it. Its `package.json` has
   the script `"mcp": "node mcp/server.mjs"` and `@modelcontextprotocol/sdk`.
@@ -363,7 +363,7 @@ is what is visible from the installed packages (`node_modules`, `package.json`):
 - All three set `"files": ["dist", ...]`. The `mcp/` folder is NOT published in
   the package, and the default export is the Svelte entry (not importable from
   plain Node). So an app cannot inherit an MCP today by installing the package.
-- Only `reputation-system` has a Node-safe entry. `forum-application` and
+- Only `sigma-reputation-system` has a Node-safe entry. `forum-application` and
   `source-application` export only `./dist/index.js` (Svelte).
 
 Proposed approach (not implemented here, because the code is in other repos):
@@ -380,9 +380,9 @@ Proposed approach (not implemented here, because the code is in other repos):
    A name prefix per library (`forum_*`, `source_*`) avoids collisions.
 4. The signing mode is the same for all: `WALLET_SEED` (internal) or the unsigned
    transaction plus `submit_signed_transaction` (external). The signer
-   functions should live once, in `reputation-system/node`, and the other
+   functions should live once, in `sigma-reputation-system/node`, and the other
    libraries and apps should reuse them. `submit_signed_transaction` should be
-   defined once in `reputation-system` and inherited too.
+   defined once in `sigma-reputation-system` and inherited too.
 5. When the libraries ship this, remove from this registry anything that
    duplicates it, and add the inherited lists to `server.mjs`.
 

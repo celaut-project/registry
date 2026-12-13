@@ -9,7 +9,7 @@
  *    total amount sacrificed against the profile_id (the token_id of the
  *    reputation proof that signed the entity). We expose that via
  *    `getProfileReputation(proof)` which delegates to `total_burned` from the
- *    reputation-system library.
+ *    sigma-reputation-system library.
  *
  * Author of each entity is its `profile_id` — derivable from the on-chain
  * box's token, so we do not carry it inline anymore.
@@ -25,12 +25,12 @@ import {
   type ReputationProof,
   type RPBox,
   type OpinionType,
-} from 'reputation-system';
+} from 'sigma-reputation-system';
 
 /**
  * The R4 of a reserve box that the registry creates. The contract needs an R4 on every box,
  * also on the reserve box (R5 = the proof token id). It is the id of the type
- * proof-description of reputation-system (`PROOF_DESCRIPTION_TYPE_ID`): the digest of its formal.
+ * proof-description of sigma-reputation-system (`PROOF_DESCRIPTION_TYPE_ID`): the digest of its formal.
  */
 export const RESERVE_R4_HEX: string = PROOF_DESCRIPTION_TYPE_ID;
 

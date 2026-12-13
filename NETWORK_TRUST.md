@@ -6,7 +6,7 @@ swarm. A service is only as trustworthy as the networks it depends on, so those
 networks are pinned down formally and assessed in the open, exactly the way
 Objectives and Services are.
 
-Two brand-free objects capture this, both stored as ordinary reputation-system
+Two brand-free objects capture this, both stored as ordinary sigma-reputation-system
 boxes on Ergo:
 
 ## 1. Network Definition (the *what*)

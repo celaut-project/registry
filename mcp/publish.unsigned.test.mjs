@@ -1,6 +1,6 @@
 /**
  * End-to-end test of the EXTERNAL signing path with the REAL Fleet adapter
- * (src/lib/registry/opinionTx.mjs, with create_opinion of reputation-system) and the REAL `UnsignedSigner` of reputation-system.
+ * (src/lib/registry/opinionTx.mjs, with create_opinion of sigma-reputation-system) and the REAL `UnsignedSigner` of sigma-reputation-system.
  * Only the network is mocked: `fetch` answers the explorer calls from in-memory
  * data. Nothing is signed or broadcast.
  */

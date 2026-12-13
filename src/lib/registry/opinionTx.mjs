@@ -2,7 +2,7 @@
 // (mcp/publish.mjs).
 /**
  * Publish an opinion plan (a core `build*Opinion` result) with `create_opinion_with_signer` of
- * reputation-system. The library writes the registers of the reputation proof contract, so the
+ * sigma-reputation-system. The library writes the registers of the reputation proof contract, so the
  * registry keeps no transaction code of its own for the contract. This module only:
  *
  *   - checks the reserve box that the opinion takes its tokens from (`parseReserveBox`);
@@ -20,7 +20,7 @@ import {
   RECOMMENDED_MIN_FEE_VALUE,
   SAFE_MIN_BOX_VALUE
 } from '@fleet-sdk/core';
-import { create_opinion_with_signer, encodeContent, NautilusSigner } from 'reputation-system/node';
+import { create_opinion_with_signer, encodeContent, NautilusSigner } from 'sigma-reputation-system/node';
 import { REPUTATION_ERGO_TREE, opinionRegisters, hexToBytes, bytesToHex, utf8Bytes } from './core.mjs';
 
 export { NautilusSigner };
@@ -129,7 +129,7 @@ export async function publishOpinionWithSigner(signer, explorerUri, mainBox, pla
 //
 // Three types of the registry have a content that is not text: objective-coverage and
 // benchmark-runner (Hash.type then Hash.value of a Service) and service-data (a serialized
-// Service). `create_opinion` of reputation-system takes the content as `object | string | null`
+// Service). `create_opinion` of sigma-reputation-system takes the content as `object | string | null`
 // and writes it as JSON or as UTF-8, so it cannot write these bytes. Until it takes a
 // Uint8Array, this function builds the same transaction with the same registers: it is the
 // `create_opinion` of the library for a content of bytes. `libraryAcceptsBytes` tells when the

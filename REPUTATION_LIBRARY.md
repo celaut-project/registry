@@ -1,6 +1,6 @@
 # Ergo Reputation System Library
 
-> **Note (registry).** This file documents the installed `reputation-system` library,
+> **Note (registry).** This file documents the installed `sigma-reputation-system` library,
 > which writes the old contract layout (Type NFT in R4, Boolean R6, data input). The
 > registry now reads and writes the layout of the new reputation proof contract
 > (`descriptors/contracts/reputation/ergo-reputation-proof.descriptor`: R4 = digest of

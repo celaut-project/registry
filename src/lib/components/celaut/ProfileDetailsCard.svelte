@@ -1,6 +1,6 @@
 <script lang="ts">
   import { createEventDispatcher } from 'svelte';
-  import { total_burned_string, type ReputationProof, type RPBox } from 'reputation-system';
+  import { total_burned_string, type ReputationProof, type RPBox } from 'sigma-reputation-system';
   import type { Objective, Benchmark, Coverage, Result } from '$lib/types';
   import { formatReputation } from '$lib/reputation';
   import { hexToUtf8 } from '$lib/ergo/envs';

@@ -78,7 +78,7 @@ const REPUTATION_SYSTEM_DESCRIPTORS = resolve(
   '..',
   '..',
   'node_modules',
-  'reputation-system',
+  'sigma-reputation-system',
   'dist',
   'descriptors'
 );
@@ -113,7 +113,7 @@ const citedBy = (file) => [...new Set(readFileSync(file, 'utf8').match(ID_RE) ??
 describe('cited ids', () => {
   const own = new Set(Object.values(OPINION_TYPES).map((t) => t.id));
 
-  it('each id that a type cites is a type of this registry, a descriptor of reputation-system or a descriptor of nodo', () => {
+  it('each id that a type cites is a type of this registry, a descriptor of sigma-reputation-system or a descriptor of nodo', () => {
     expect(existsSync(REPUTATION_SYSTEM_DESCRIPTORS)).toBe(true);
     const known = new Set([...own, ...idsOfTree(REPUTATION_SYSTEM_DESCRIPTORS)]);
     // Without a nodo checkout, the ids of nodo cannot be resolved here.

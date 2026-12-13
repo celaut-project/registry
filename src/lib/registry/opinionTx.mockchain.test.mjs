@@ -1,5 +1,5 @@
 /**
- * The transactions of src/lib/registry/opinionTx.mjs (create_opinion of reputation-system) pass
+ * The transactions of src/lib/registry/opinionTx.mjs (create_opinion of sigma-reputation-system) pass
  * the script of the reputation proof contract (the ErgoTree of descriptors/contracts/reputation/
  * ergo-reputation-proof.descriptor), on a @fleet-sdk/mock-chain. Nothing goes to a network.
  */
@@ -8,7 +8,7 @@ import { MockChain } from '@fleet-sdk/mock-chain';
 import { SAFE_MIN_BOX_VALUE } from '@fleet-sdk/core';
 import { SColl, SByte, SPair, SBool } from '@fleet-sdk/serializer';
 import { hex } from '@fleet-sdk/crypto';
-import { ergo_tree, PROOF_DESCRIPTION_TYPE_ID } from 'reputation-system/node';
+import { ergo_tree, PROOF_DESCRIPTION_TYPE_ID } from 'sigma-reputation-system/node';
 import {
   REPUTATION_ERGO_TREE,
   HASH_TYPE,
@@ -82,7 +82,7 @@ const opinionOf = (tx, plan) => {
 };
 
 describe('the library and the registry agree on the contract', () => {
-  it('the ErgoTree of reputation-system is the one of the protocol file', () => {
+  it('the ErgoTree of sigma-reputation-system is the one of the protocol file', () => {
     expect(ergo_tree).toBe(REPUTATION_ERGO_TREE);
   });
 });

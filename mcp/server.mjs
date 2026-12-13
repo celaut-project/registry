@@ -4,7 +4,7 @@
  *
  * Exposes the data-fetching surface of the Celaut Registry over MCP stdio
  * transport, and the publish tools of mcp/publish.mjs (they use create_opinion of
- * reputation-system; see src/lib/registry/opinionTx.mjs).
+ * sigma-reputation-system; see src/lib/registry/opinionTx.mjs).
  *
  * This file is deliberately THIN: every `load_*` function lives in the shared,
  * framework-agnostic registry core at `src/lib/registry/core.mjs` (the same
@@ -191,7 +191,7 @@ const TOOLS = [
     }
   },
   // ── Publish (state-mutating) tools ──────────────────────────────────────
-  // They build opinions with create_opinion of reputation-system (src/lib/registry/opinionTx.mjs).
+  // They build opinions with create_opinion of sigma-reputation-system (src/lib/registry/opinionTx.mjs).
   // Signing mode: WALLET_SEED set -> signed and submitted here; not set -> the unsigned
   // tx is returned, then give it back signed to submit_signed_transaction. See publish.mjs.
   {
@@ -396,7 +396,7 @@ const HANDLERS = {
   load_trust_frameworks: async ({ networkId }) =>
     loadTrustFrameworks(networkId, undefined, { definition: await loadNetworkDefinition(networkId) }),
   // Publish handlers lazy-import the publish surface so the read-only tools keep
-  // working even if the reputation-system/node dependency is unavailable.
+  // working even if the sigma-reputation-system/node dependency is unavailable.
   create_objective: async (args) => (await publish()).createObjective(args),
   create_coverage: async (args) => (await publish()).createCoverage(args),
   create_benchmark: async (args) => (await publish()).createBenchmark(args),

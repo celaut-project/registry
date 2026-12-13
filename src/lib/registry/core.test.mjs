@@ -55,7 +55,7 @@ import {
   parseServiceMetadataContent,
   selectMode
 } from './core.mjs';
-import { opinionId, MAX_INLINE_CONTENT_BYTES as LIBRARY_MAX_INLINE } from 'reputation-system/node';
+import { opinionId, MAX_INLINE_CONTENT_BYTES as LIBRARY_MAX_INLINE } from 'sigma-reputation-system/node';
 
 const TOKEN = 'e'.repeat(64);
 const OWNER = new Uint8Array([0x00, 0x08, 0xcd]);
@@ -177,7 +177,7 @@ describe('ids and bytes', () => {
     expect(objectOfId(objectiveIdOf('f=1'))).toEqual(blake2b256(utf8Bytes('f=1')));
     expect(() => objectOfId(SVC('1').replace(HASH_TYPE, 'ab'.repeat(32)))).toThrow(/blake2b/);
   });
-  it('the id of an opinion is the digest of its content, as in reputation-system', () => {
+  it('the id of an opinion is the digest of its content, as in sigma-reputation-system', () => {
     const content = utf8Bytes('{"a":1}');
     expect(opinionIdOf(content)).toBe(`${HASH_TYPE}:${hex.encode(opinionId(content))}`);
     expect(MAX_INLINE_CONTENT_BYTES).toBe(LIBRARY_MAX_INLINE);

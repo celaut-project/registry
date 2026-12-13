@@ -35,7 +35,7 @@
  * it to the bytes of the formal. The id of an objective, of a network and of a
  * benchmark has the hash blake2b-256 and its digest is the object (32 bytes).
  *
- * It is plain ESM with no Svelte/Vite/`reputation-system` dependency, so it loads
+ * It is plain ESM with no Svelte/Vite/`sigma-reputation-system` dependency, so it loads
  * unchanged in the Vite web app, the MCP server (`mcp/*.mjs`) and plain Node.
  */
 import { SColl, SByte, SBool, SPair, decode } from '@fleet-sdk/serializer';
@@ -83,7 +83,7 @@ export const DEFAULT_EXPLORER_API =
 export const MAX_R9_BYTES = 4096;
 /**
  * The most bytes of content that stay in R9 when the mode is `auto`: the same value as
- * MAX_INLINE_CONTENT_BYTES of reputation-system (a test checks it). A larger content goes in
+ * MAX_INLINE_CONTENT_BYTES of sigma-reputation-system (a test checks it). A larger content goes in
  * mode id.
  */
 export const MAX_INLINE_CONTENT_BYTES = 2048;
@@ -173,7 +173,7 @@ export const idOfObject = (object) => `${HASH_TYPE}:${bytesToHex(object)}`;
 export const objectiveIdOf = (formal) => idOfBytes(utf8Bytes(formal));
 
 /**
- * The id of an opinion (the concept opinion-id of reputation-system): the blake2b-256 digest of its
+ * The id of an opinion (the concept opinion-id of sigma-reputation-system): the blake2b-256 digest of its
  * content. A test checks that `opinionId` of the library gives the same bytes.
  */
 export const opinionIdOf = (content) => idOfBytes(content);
@@ -1255,7 +1255,7 @@ export async function loadServiceMetadata(serviceId, explorerUri = DEFAULT_EXPLO
 //   { type, r4, object: Uint8Array, content: Uint8Array, r9: Uint8Array,
 //     contentMode: 'inline' | 'id' | 'auto', mode: 'inline' | 'id', positive, locked, id? }
 // The content is serialized exactly as its formal says (canonicalJson for the JSON types).
-// `contentMode` is what the writer asks of the library (reputation-system create_opinion);
+// `contentMode` is what the writer asks of the library (sigma-reputation-system create_opinion);
 // `mode` is the mode that results: with `auto`, a content of more than 2048 bytes goes in
 // mode id, and R9 is its digest. In mode id the publisher must make the content bytes available
 // by that digest (the web app offers a file-source, see src/lib/contentStore.ts). The web app

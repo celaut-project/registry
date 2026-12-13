@@ -71,7 +71,7 @@ export interface ActionAssessment {
 
 /**
  * The R9 payload of a Dependency-and-Trust-Framework box (JSON, utf8).
- * Mirrors the reputation-system convention where R9 holds the object's content.
+ * Mirrors the sigma-reputation-system convention where R9 holds the object's content.
  */
 export interface FrameworkContent {
   actions: ActionAssessment[];

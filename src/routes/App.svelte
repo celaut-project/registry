@@ -43,7 +43,7 @@
 
   // ── API & Types ────────────────────────────────────────────────────────────
   import { formatServiceId, formatSourceHash, EXPLORER_API } from "$lib/api";
-  import { fetchProofById, type ReputationProof } from "reputation-system";
+  import { fetchProofById, type ReputationProof } from "sigma-reputation-system";
   import { loadObjectives as loadObjectivesFromData, hydrateObjective as hydrateObjectiveFromData } from "$lib/data";
   import { createObjective, createBenchmark as createBenchmarkEntity } from "$lib/data";
   import type { Objective, Coverage, Benchmark, Result } from "$lib/types";

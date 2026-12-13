@@ -182,7 +182,7 @@ export function trimDecimals(value: number, maxDecimals = 4): string {
  * Format a reputation score for display, in ERG.
  *
  * Stored reputation values are burned ERG amounts in nanoERG (as returned by
- * the reputation-system `calculate_reputation`). This converts to ERG and
+ * the sigma-reputation-system `calculate_reputation`). This converts to ERG and
  * appends an "ERG"/"ERGs" suffix (singular only when the amount is exactly 1).
  *
  * Renders at most 4 decimal places with trailing zeros trimmed (`5.0000` → `5`,

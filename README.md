@@ -22,9 +22,9 @@ There are exactly two ways to interact with the registry, and there is **no CLI 
 | Purpose | Interface | How |
 |---|---|---|
 | **Read** (discover objectives, coverages, benchmarks, results) | **MCP server** (read-only) | `npm run mcp` — see [MCP.md](./MCP.md). Wire it into any MCP client (Claude, etc.). |
-| **Publish** (create objectives, coverages, benchmarks, results) | **`reputation-system` TypeScript library** | `createReputationBox({...})` — see [REPUTATION_LIBRARY.md](./REPUTATION_LIBRARY.md) and the example below. Requires a connected Ergo wallet. |
+| **Publish** (create objectives, coverages, benchmarks, results) | **`sigma-reputation-system` TypeScript library** | `createReputationBox({...})` — see [REPUTATION_LIBRARY.md](./REPUTATION_LIBRARY.md) and the example below. Requires a connected Ergo wallet. |
 
-- **No `nodo` CLI and no standalone Celaut Registry CLI exists** for reading or publishing objectives. Agents read through the MCP server; humans/apps publish through the `reputation-system` library (typically from the Svelte web app in this repo). A CLI is **not on the roadmap and not yet shipped** — if that changes it will be documented here.
+- **No `nodo` CLI and no standalone Celaut Registry CLI exists** for reading or publishing objectives. Agents read through the MCP server; humans/apps publish through the `sigma-reputation-system` library (typically from the Svelte web app in this repo). A CLI is **not on the roadmap and not yet shipped** — if that changes it will be documented here.
 - The MCP server is read-only by design: it never creates or mutates on-chain state. See the "Explicitly omitted" section of [MCP.md](./MCP.md).
 
 ---
@@ -52,7 +52,7 @@ Celaut has **no** central service registry (by decentralized design).
    Ready-to-use component with reactive stores and full Ergo support.
 
 3. **Reputation System** (core of types and reputation)
-   https://github.com/reputation-systems/reputation-system
+   https://github.com/reputation-systems/sigma-reputation-system
 
 4. **Forum Application** (on-chain comments on any entity)
    https://github.com/reputation-systems/forum-application
@@ -112,7 +112,7 @@ in `src/lib/registry/core.mjs`.
 
 **Content modes.** `inline`: R9 is the content. `id`: R9 is the blake2b-256 digest of
 the content. The default is `auto`: mode id when the content has more than 2048 bytes
-(`MAX_INLINE_CONTENT_BYTES` of reputation-system). A benchmark and a result are always
+(`MAX_INLINE_CONTENT_BYTES` of sigma-reputation-system). A benchmark and a result are always
 in mode id. The bytes of a content in mode id come from the ContentStore of
 source-application (`src/lib/contentStore.ts`): it finds the file-source opinions of the
 digest, downloads their links, and gives the first bytes with that digest. The registry
@@ -147,7 +147,7 @@ The generated map `src/lib/registry/opinionTypes.generated.mjs` (from
 `node scripts/opinion-types.mjs`) is the single source of truth for these R4 values in
 this repo; `src/lib/registry/opinionTypes.test.mjs` recomputes them, compares the
 files with nodo, and checks that each cited id exists in nodo, in the descriptors of
-reputation-system, or among these types. After a change in nodo:
+sigma-reputation-system, or among these types. After a change in nodo:
 `node scripts/opinion-types.mjs --sync`. The type `network-definition` replaces the
 old type `strict-definition`.
 
@@ -155,7 +155,7 @@ old type `strict-definition`.
 > published with the old types, so the ids changed with no migration. Boxes of the old
 > contract (Type NFTs) are not read: the old ErgoTree keeps their tokens and ERG, so
 > reputation starts again from zero. A reserve box has R4 = `PROOF_DESCRIPTION_TYPE_ID`
-> of reputation-system.
+> of sigma-reputation-system.
 
 ---
 
@@ -201,7 +201,7 @@ The component auto-detects Nautilus and SAFEW and manages all reactive state.
 
 Publishing goes through `src/lib/registry/core.mjs` (what goes on chain: the
 `build*Opinion` functions) and `src/lib/registry/opinionTx.mjs` (a wrapper of
-`create_opinion_with_signer` of `reputation-system`). The web app and the MCP server
+`create_opinion_with_signer` of `sigma-reputation-system`). The web app and the MCP server
 use the same two modules.
 
 ```typescript

@@ -7,7 +7,7 @@
  * R6 = (locked, id), R9 = the content or its digest. It repeats nothing from `src/`:
  *   - WHAT goes on chain (R4, R5, R9, mode) comes from the `build*Opinion` functions
  *     of `src/lib/registry/core.mjs`, the same ones the web app (`ergoProvider.ts`) uses.
- *   - HOW the transaction is built comes from `reputation-system/node`
+ *   - HOW the transaction is built comes from `sigma-reputation-system/node`
  *     (`create_opinion_with_signer`, through `src/lib/registry/opinionTx.mjs`), and so do
  *     the signers (`SeedSigner`, `UnsignedSigner`).
  *
@@ -26,7 +26,7 @@
  *      signed transaction to `submit_signed_transaction`.
  */
 
-import { SeedSigner, UnsignedSigner } from 'reputation-system/node';
+import { SeedSigner, UnsignedSigner } from 'sigma-reputation-system/node';
 import {
   DEFAULT_EXPLORER_API,
   bytesToHex,
