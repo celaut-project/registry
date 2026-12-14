@@ -4,7 +4,7 @@
  * Creates opinions of the new reputation proof layout (nodo
  * contract/descriptors/contracts/reputation/ergo-reputation-proof.descriptor):
  * R4 = the digest of the formal of the opinion type, R5 = the exact object bytes,
- * R6 = (locked, id), R9 = the content or its digest. It repeats nothing from `src/`:
+ * R6 = (locked, (object_digest, content_digest)), R9 = the content or its digest. It repeats nothing from `src/`:
  *   - WHAT goes on chain (R4, R5, R9, mode) comes from the `build*Opinion` functions
  *     of `src/lib/registry/core.mjs`, the same ones the web app (`ergoProvider.ts`) uses.
  *   - HOW the transaction is built comes from `sigma-reputation-system/node`
@@ -74,7 +74,7 @@ export function makeSigner(address) {
 
 /**
  * Fetch the reserve box of a proof (R5 = its proof token id) by box id, and check that
- * it is a box of the new contract with an R6 pair.
+ * it is a box of the new contract with an R6 (locked, (object_digest, content_digest)).
  */
 export async function fetchMainBox(mainBoxId) {
   if (!/^[0-9a-fA-F]{64}$/.test(mainBoxId || '')) {

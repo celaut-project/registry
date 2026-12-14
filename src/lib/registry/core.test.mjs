@@ -187,7 +187,7 @@ describe('ids and bytes', () => {
 describe('parseOpinionBox', () => {
   const plan = buildServiceMetadataOpinion({ serviceId: SVC('1'), content: { name: 'n', description: 'd', tags: [] } });
 
-  it('reads the new layout: R4 digest, exact R5, R6 pair', () => {
+  it('reads the new layout: R4 digest, exact R5, R6 (locked, (object_digest, content_digest))', () => {
     const op = parseOpinionBox(boxOf(plan, { amount: 7 }));
     expect(op.type).toBe(TYPE.SERVICE_METADATA);
     expect(op.objectHex).toBe(idToHex(SVC('1')));

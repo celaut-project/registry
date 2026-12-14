@@ -120,7 +120,7 @@ module, not a hand-copied mirror.
 > arrays on mainnet. The search key (`ergoTreeTemplateHash`
 > `8fdacbc1…c44d`, the template of the pinned ErgoTree) and the R4/R5 filters must be
 > checked against the explorer when the first box exists. Boxes of the old contract
-> (Type NFT in R4, Boolean R6) are not read. In mode id (R6.id = true) the MCP server
+> (Type NFT in R4, Boolean R6) are not read. In mode id (R6.content_digest = true) the MCP server
 > has no content resolver, so such content is unknown (the web app resolves it
 > through source-application FILE_SOURCE boxes).
 
@@ -247,7 +247,7 @@ The `create_*` tools publish one opinion of the new reputation proof layout:
 
 - R4 = the digest of the formal of the type (no Type NFT, no data input);
 - R5 = the object as bytes (32 or 64 bytes of a digest, or `Hash.type` then `Hash.value` of an id);
-- R6 = `(locked, id)`; R8 = `positive`;
+- R6 = `(locked, (object_digest, content_digest))`; R8 = `positive`;
 - R9 = the content, as canonical JSON (RFC 8785), or its blake2b-256 digest in mode id.
   The mode is selected by size (id when the content has more than 2048 bytes), or by the
   `mode` argument. A benchmark and a result are always in mode id. In mode id the result has
@@ -256,7 +256,7 @@ The `create_*` tools publish one opinion of the new reputation proof layout:
   integers, in the `unit` of the benchmark.
 
 `mainBoxId` is the box id of the **reserve box** of your proof in the new contract
-(R5 = its proof token id, R6 a pair). A profile of the old contract cannot pay: its
+(R5 = its proof token id, R6 = (locked, (object_digest, content_digest))). A profile of the old contract cannot pay: its
 tokens stay in the old ErgoTree.
 
 | Tool | Main arguments |

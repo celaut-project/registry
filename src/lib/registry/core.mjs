@@ -12,7 +12,7 @@
  *   R4       the 32 bytes of the blake2b-256 digest of the formal of the opinion
  *            type (no Type NFT, no data input)
  *   R5       the object bytes, exactly as the formal of the type gives them
- *   R6       (locked, id): a pair of Booleans
+ *   R6       (locked, (object_digest, content_digest)): a Boolean and a pair of Booleans
  *   R7       the propositionBytes of the owner
  *   R8       polarity (true = positive)
  *   R9       the content (id = false) or the blake2b-256 digest of the content (id = true)
@@ -441,28 +441,32 @@ function readBool(reg) {
   return undefined;
 }
 
-/** R6 as the pair (locked, id). A single Boolean (the old contract) gives undefined. */
-function readBoolPair(reg) {
+/**
+ * R6 as [locked, objectDigest, contentDigest]: the value is (locked, (object_digest, content_digest)).
+ * A single Boolean, or a pair of Booleans (the older contracts), gives undefined.
+ */
+function readR6(reg) {
   if (reg === undefined || reg === null) return undefined;
   const c = registerConstant(reg);
   if (c) {
-    if (c.type.toString() !== '(SBool, SBool)') return undefined;
-    return [Boolean(c.data[0]), Boolean(c.data[1])];
+    if (c.type.toString() !== '(SBool, (SBool, SBool))') return undefined;
+    return [Boolean(c.data[0]), Boolean(c.data[1][0]), Boolean(c.data[1][1])];
   }
-  if (reg.sigmaType && !/^\(SBoolean,\s*SBoolean\)$/.test(reg.sigmaType)) return undefined;
-  const m = /^[([]\s*(true|false)\s*,\s*(true|false)\s*[)\]]$/.exec(String(reg.renderedValue ?? ''));
-  return m ? [m[1] === 'true', m[2] === 'true'] : undefined;
+  if (reg.sigmaType && !/^\(SBoolean,\s*\(SBoolean,\s*SBoolean\)\)$/.test(reg.sigmaType)) return undefined;
+  const m = /^[([]\s*(true|false)\s*,\s*[([]\s*(true|false)\s*,\s*(true|false)\s*[)\]]\s*[)\]]$/.exec(String(reg.renderedValue ?? ''));
+  return m ? [m[1] === 'true', m[2] === 'true', m[3] === 'true'] : undefined;
 }
 
 /**
  * The registers of an opinion box, in serialized form, for a Fleet OutputBuilder.
- * R6 is the pair (locked, id).
+ * R6 is (locked, (object_digest, content_digest)). R5 is the object, so object_digest is false
+ * unless the caller gives `objectDigest` and `object` is the digest of the object.
  */
-export function opinionRegisters({ r4, object, locked, mode, ownerPropositionBytes, positive, r9 }) {
+export function opinionRegisters({ r4, object, locked, mode, ownerPropositionBytes, positive, r9, objectDigest = false }) {
   return {
     R4: SColl(SByte, hexToBytes(r4)).toHex(),
     R5: SColl(SByte, object).toHex(),
-    R6: SPair(SBool(Boolean(locked)), SBool(mode === 'id')).toHex(),
+    R6: SPair(SBool(Boolean(locked)), SPair(SBool(Boolean(objectDigest)), SBool(mode === 'id'))).toHex(),
     R7: SColl(SByte, ownerPropositionBytes).toHex(),
     R8: SBool(Boolean(positive)).toHex(),
     R9: SColl(SByte, r9).toHex()
@@ -475,7 +479,8 @@ export function opinionRegisters({ r4, object, locked, mode, ownerPropositionByt
  *   - the box has another ErgoTree (for example the old contract);
  *   - token 0 is missing or its amount is not more than 0;
  *   - R4, R5, R7, R8 or R9 is missing;
- *   - R6 is not a pair (locked, id) of Booleans;
+ *   - R6 is not (locked, (object_digest, content_digest)) of Booleans;
+ *   - R5 is in mode digest: the registry knows an opinion by its object, and the digest does not give it;
  *   - R9 has more than 4096 bytes, or in mode id it is not 32 bytes;
  *   - it is a reserve box (R5 is the proof token id);
  *   - R4 is not the digest of a formal that the registry knows.
@@ -495,7 +500,7 @@ export function parseOpinionBox(box) {
   const regs = box.additionalRegisters || {};
   const r4 = readCollByte(regs.R4);
   const r5 = readCollByte(regs.R5);
-  const r6 = readBoolPair(regs.R6);
+  const r6 = readR6(regs.R6);
   const r7 = readCollByte(regs.R7);
   const r8 = readBool(regs.R8);
   const r9 = readCollByte(regs.R9);
@@ -506,7 +511,8 @@ export function parseOpinionBox(box) {
   const r4Hex = bytesToHex(r4);
   const type = OPINION_TYPE_BY_R4.get(r4Hex);
   if (!type) return undefined;
-  const [locked, idMode] = r6;
+  const [locked, objectDigest, idMode] = r6;
+  if (objectDigest) return undefined;
   if (idMode && r9.length !== 32) return undefined;
   return {
     boxId: box.boxId,

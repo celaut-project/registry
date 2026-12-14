@@ -4,7 +4,7 @@
  *
  * The live read path is `src/lib/registry/core.mjs` (shared with the MCP server): the
  * new reputation proof layout, R4 = the digest of the formal of each opinion type
- * (descriptors/opinion_types/), R5 = the exact object bytes, R6 = (locked, id). This
+ * (descriptors/opinion_types/), R5 = the exact object bytes, R6 = (locked, (object_digest, content_digest)). This
  * module only adds the demo mode, the reputation of each profile and the content
  * resolver of mode id (source-application FILE_SOURCE boxes).
  */
@@ -386,7 +386,7 @@ export async function loadTrustFrameworks(networkId: string): Promise<TrustFrame
 // ── Service info (metadata + data) ─────────────────────────────────────────────
 //
 // Both types are opinions about a service id (R5 = Hash.type then Hash.value of the id `<type>:<digest>`).
-// The mode is R6.id: inline (R9 = the content) or id (R9 = the blake2b-256 digest of
+// The mode is R6.content_digest: inline (R9 = the content) or id (R9 = the blake2b-256 digest of
 // the content, resolved through source-application FILE_SOURCE boxes).
 
 /** Load the service-data opinions (a serialized celaut.Service fragment) for a service id. */

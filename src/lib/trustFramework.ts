@@ -11,7 +11,7 @@
  *
  *   R4  the blake2b-256 digest of the formal of the opinion type (no Type NFT)
  *   R5  the object bytes that the formal of the type gives
- *   R6  (locked, id)
+ *   R6  (locked, (object_digest, content_digest))
  *   R7  proposition (author ergoTree)
  *   R8  polarization : Bool
  *   R9  the content (canonical JSON), or its digest in mode id

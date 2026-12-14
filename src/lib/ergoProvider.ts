@@ -37,7 +37,7 @@ import { offerFileSource, writeStore } from './contentStore';
 /**
  * Opinions are written by `create_opinion` of sigma-reputation-system (see
  * src/lib/registry/opinionTx.mjs): R4 = the digest of the formal of the type, R5 = the
- * object bytes, R6 = (locked, id), no data input. A benchmark and a result are always in
+ * object bytes, R6 = (locked, (object_digest, content_digest)), no data input. A benchmark and a result are always in
  * mode id. An objective, a network definition and the other contents are in mode id when
  * they have more than 2048 bytes. In mode id the publisher can give a link: after the
  * opinion, the registry publishes a file-source of the content with it (source-application).

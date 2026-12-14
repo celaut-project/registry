@@ -4,7 +4,7 @@
 > which writes the old contract layout (Type NFT in R4, Boolean R6, data input). The
 > registry now reads and writes the layout of the new reputation proof contract
 > (`descriptors/contracts/reputation/ergo-reputation-proof.descriptor`: R4 = digest of
-> the formal of the opinion type, R6 = `(locked, id)`), through
+> the formal of the opinion type, R6 = `(locked, (object_digest, content_digest))`), through
 > `src/lib/registry/core.mjs` and `src/lib/registry/opinionTx.mjs`. The names in the
 > text below are the old ones: `create_proof` is now `create_proof`,
 > `fetchAllUserProofs` is `fetchAllUserProofs`, and `fetchProofById` is

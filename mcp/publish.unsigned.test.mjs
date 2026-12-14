@@ -38,7 +38,7 @@ const reserveRaw = () => ({
   additionalRegisters: {
     R4: { serializedValue: coll(hex.decode('d'.repeat(64))) },
     R5: { serializedValue: coll(hex.decode(TOKEN)) },
-    R6: { serializedValue: SPair(SBool(false), SBool(false)).toHex() },
+    R6: { serializedValue: SPair(SBool(false), SPair(SBool(false), SBool(false))).toHex() },
     R7: { serializedValue: coll(hex.decode(ErgoAddress.fromBase58(ADDRESS).ergoTree)) },
     R8: { serializedValue: SBool(true).toHex() },
     R9: { serializedValue: coll(new Uint8Array()) }
@@ -108,7 +108,7 @@ describe('external signing with the real builder', () => {
     const r = opinion.additionalRegisters;
     expect(r.R4).to.equal(coll(hex.decode(OPINION_TYPES['objective-coverage'].r4Hex)));
     expect(r.R5).to.equal(coll(objectOfId(OBJ)));
-    expect(r.R6).to.equal(SPair(SBool(true), SBool(false)).toHex());
+    expect(r.R6).to.equal(SPair(SBool(true), SPair(SBool(false), SBool(false))).toHex());
     expect(r.R7).to.equal(coll(hex.decode(ErgoAddress.fromBase58(ADDRESS).ergoTree)));
     expect(r.R8).to.equal(SBool(true).toHex());
     expect(r.R9).to.equal(coll(idToBytes(SVC)));
@@ -126,7 +126,7 @@ describe('external signing with the real builder', () => {
       timestamp: 1
     });
     const r = out.unsignedTransaction.outputs[1].additionalRegisters;
-    expect(r.R6).to.equal(SPair(SBool(true), SBool(true)).toHex());
+    expect(r.R6).to.equal(SPair(SBool(true), SPair(SBool(false), SBool(true))).toHex());
     const content = hex.decode(out.published.contentHex);
     expect(r.R9).to.equal(coll(blake2b256(content)));
     expect(out.published.mode).to.equal('id');

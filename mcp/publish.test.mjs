@@ -56,7 +56,7 @@ const reserveBox = (over = {}) => ({
   additionalRegisters: {
     R4: { serializedValue: '0e20' + 'd'.repeat(64) },
     R5: { serializedValue: '0e20' + TOKEN },
-    R6: { serializedValue: '550000' },
+    R6: { serializedValue: '3d55000000' },
     R7: { serializedValue: '0e0100' },
     R8: { serializedValue: '0101' },
     R9: { serializedValue: '0e00' }
@@ -116,7 +116,7 @@ describe('fetchMainBox', () => {
     expect(mb.token_id).to.equal(TOKEN);
     expect(mb.box.value).to.equal('1000000');
     expect(mb.box.assets[0].amount).to.equal('1000');
-    expect(mb.box.additionalRegisters.R6).to.equal('550000');
+    expect(mb.box.additionalRegisters.R6).to.equal('3d55000000');
   });
 
   it('refuses a box of the old contract, a box with a Boolean R6, and a box that is not a reserve', async () => {
@@ -128,7 +128,7 @@ describe('fetchMainBox', () => {
     const boolR6 = reserveBox();
     boolR6.additionalRegisters.R6 = { serializedValue: '0100' };
     answer(boolR6);
-    await expect(fetchMainBox(MAIN)).rejects.toThrow(/R6 pair/);
+    await expect(fetchMainBox(MAIN)).rejects.toThrow(/no R6/);
     const notReserve = reserveBox();
     notReserve.additionalRegisters.R5 = { serializedValue: '0e20' + 'f'.repeat(64) };
     answer(notReserve);

@@ -66,7 +66,7 @@ const PUBLISH_COMMON = {
   tokenAmount: { type: 'number', description: 'Proof tokens to give to the opinion: its weight (default 1).' },
   positive: { type: 'boolean', description: 'Polarity (R8). Default true. false is a negative opinion (a dispute).' },
   locked: { type: 'boolean', description: 'R6 locked (default true).' },
-  mode: { type: 'string', enum: ['inline', 'id'], description: 'R6 id. Default: inline if the content has 2048 bytes or less, else id (R9 = the blake2b-256 digest; you must make the content bytes available by that digest). A benchmark and a result are always in mode id.' }
+  mode: { type: 'string', enum: ['inline', 'id'], description: 'R6 content_digest (mode). Default: inline if the content has 2048 bytes or less, else id (R9 = the blake2b-256 digest; you must make the content bytes available by that digest). A benchmark and a result are always in mode id.' }
 };
 const SERVICE_ID = ID('The service id, with its hash type');
 

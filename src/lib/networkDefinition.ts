@@ -15,7 +15,7 @@
  *
  *   R4  the blake2b-256 digest of the formal of the network-definition type
  *   R5  the 32 bytes of the digest of the canonical bytes (RFC 8785) of the formal
- *   R6  (locked, id)
+ *   R6  (locked, (object_digest, content_digest))
  *   R7  proposition (author ergoTree)
  *   R8  polarization : Bool
  *   R9  the canonical JSON {formal, name, prose}, or its digest in mode id

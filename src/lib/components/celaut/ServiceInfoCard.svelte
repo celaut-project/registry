@@ -6,7 +6,7 @@
    * service info without downloading the whole service, weighting competing
    * assertions by their reputation.
    *
-   * When an opinion is in mode id (R6.id = true), R9 is the blake2b-256 digest of
+   * When an opinion is in mode id (R6.content_digest = true), R9 is the blake2b-256 digest of
    * the content; we hand the digest to the existing ServiceSourceCard so the user
    * can find/download it.
    */

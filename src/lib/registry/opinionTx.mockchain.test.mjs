@@ -45,7 +45,7 @@ function setup() {
     additionalRegisters: {
       R4: SColl(SByte, hex.decode(PROOF_DESCRIPTION_TYPE_ID)).toHex(),
       R5: SColl(SByte, hex.decode(tokenId)).toHex(),
-      R6: SPair(SBool(false), SBool(false)).toHex(),
+      R6: SPair(SBool(false), SPair(SBool(false), SBool(false))).toHex(),
       R7: SColl(SByte, hex.decode(owner.address.ergoTree)).toHex(),
       R8: SBool(true).toHex(),
       R9: SColl(SByte, new Uint8Array()).toHex()

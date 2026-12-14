@@ -54,7 +54,7 @@ describe('opinion types', () => {
   });
 
   it('the template hash is the one nodo pins (tests/test_node_reputation.py)', () => {
-    expect(REPUTATION_TREE_HASH).toBe('8fdacbc178edada3f97e8c5f404a50975216828182e57b7e0e4ea55b8aaac44d');
+    expect(REPUTATION_TREE_HASH).toBe('e94a322a97a2fccbe0a159d42614f57419e0e1a281c780b2c6abd242e6f9e512');
     expect(REPUTATION_ERGO_TREE).toMatch(/^19/);
   });
 

@@ -21,7 +21,7 @@
  * `<type>:<digest>` of the UTF-8 bytes of its formal (R5 of its opinions). Many
  * publishers can publish on one objective; the reader groups them by id.
  */
-/** How R9 holds the content: the content itself, or its blake2b-256 digest (R6.id). */
+/** How R9 holds the content: the content itself, or its blake2b-256 digest (R6.content_digest). */
 export type OpinionMode = 'inline' | 'id';
 
 /** One opinion box (a box pointer, not an identity) that gives weight to an entity. */
@@ -264,7 +264,7 @@ export interface ResultCreationInput {
  *  - service-metadata → {name, description, tags}, for a person.
  * R5 is Hash.type then Hash.value of the service id `<type>:<digest>` (bytes).
  *
- * The mode is R6.id (no heuristic on the R9 bytes):
+ * The mode is R6.content_digest (no heuristic on the R9 bytes):
  *  - `inline` — R9 is the content.
  *  - `id`     — R9 is the blake2b-256 digest of the content; the content is got by
  *    that digest (source-application FILE_SOURCE) and accepted only if it matches.

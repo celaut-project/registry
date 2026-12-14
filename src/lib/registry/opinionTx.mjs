@@ -51,9 +51,9 @@ export function parseReserveBox(box) {
   if (!r5 || !r5.toLowerCase().endsWith(tokenId.toLowerCase())) {
     throw new Error(`Box ${box.boxId} is not a reserve box: its R5 is not its proof token id.`);
   }
-  // R6 must be the pair (locked, id): the owner path of the script reads it as a pair.
-  if (!regs.R6 || !regs.R6.startsWith('55')) {
-    throw new Error(`Box ${box.boxId} has no R6 pair (locked, id); the owner cannot spend it through the script.`);
+  // R6 must be (locked, (object_digest, content_digest)): the owner path of the script reads it.
+  if (!regs.R6 || !regs.R6.startsWith('3d55')) {
+    throw new Error(`Box ${box.boxId} has no R6 (locked, (object_digest, content_digest)); the owner cannot spend it through the script.`);
   }
   return {
     token_id: tokenId,

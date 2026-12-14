@@ -71,11 +71,13 @@ are boxes of the reputation proof contract
 - **R4** = the 32 bytes of the blake2b-256 digest of the **formal** of the opinion type.
   No Type NFT, no data input, no minting per type.
 - **R5** = the object: the exact bytes that the formal of the type gives (below)
-- **R6** = `(locked, id)`, a pair of Booleans. `id = false`: R9 is the content
-  (mode inline). `id = true`: R9 is the blake2b-256 digest of the content (mode id);
-  the reader gets the content by that digest (a source-application FILE_SOURCE) and
-  uses it only if the digest matches. A box whose R6 is one Boolean (the old contract)
-  is skipped.
+- **R6** = `(locked, (object_digest, content_digest))`: a Boolean and a pair of Booleans.
+  `content_digest = false`: R9 is the content (mode inline). `content_digest = true`: R9 is
+  the blake2b-256 digest of the content (mode id); the reader gets the content by that digest
+  (a source-application FILE_SOURCE) and uses it only if the digest matches.
+  `object_digest = true` means that R5 is the digest of the object (mode digest); the
+  registry skips these boxes, because it knows an opinion by its object. A box whose R6 is
+  one Boolean or a pair of Booleans (the old contracts) is skipped.
 - **R7** = the propositionBytes of the owner
 - **R8** = polarity (`true` = positive, `false` = negative, for example a dispute)
 - **R9** = the content, or its digest (mode id). At most 4096 bytes.
