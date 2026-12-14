@@ -6,7 +6,7 @@
  *
  * This is the SINGLE source of truth of the registry for the layout of the
  * reputation proof (nodo contract/descriptors/contracts/reputation/
- * ergo-reputation-proof.descriptor):
+ * ergo-reputation-proof.descriptor; the constants of the contract come from sigma-reputation-system):
  *
  *   token 0  the proof token; its amount is the weight of the opinion
  *   R4       the 32 bytes of the blake2b-256 digest of the formal of the opinion
@@ -43,10 +43,13 @@ import { blake2b256, hex } from '@fleet-sdk/crypto';
 import {
   HASH_TYPE,
   OPINION_TYPES,
-  REPUTATION_ERGO_TREE,
-  REPUTATION_TREE_HASH,
-  REPUTATION_PROTOCOL_ID
 } from './opinionTypes.generated.mjs';
+// The contract comes from the library: the registry keeps no copy of the protocol file.
+import {
+  ergo_tree as REPUTATION_ERGO_TREE,
+  ergo_tree_hash as REPUTATION_TREE_HASH,
+  protocol_id as REPUTATION_PROTOCOL_ID
+} from 'sigma-reputation-system/node';
 
 export { HASH_TYPE, OPINION_TYPES, REPUTATION_ERGO_TREE, REPUTATION_TREE_HASH, REPUTATION_PROTOCOL_ID };
 

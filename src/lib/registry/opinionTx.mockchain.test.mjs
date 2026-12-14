@@ -1,7 +1,6 @@
 /**
  * The transactions of src/lib/registry/opinionTx.mjs (create_opinion of sigma-reputation-system) pass
- * the script of the reputation proof contract (the ErgoTree of descriptors/contracts/reputation/
- * ergo-reputation-proof.descriptor), on a @fleet-sdk/mock-chain. Nothing goes to a network.
+ * the script of the reputation proof contract (the ErgoTree of the library), on a @fleet-sdk/mock-chain. Nothing goes to a network.
  */
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import { MockChain } from '@fleet-sdk/mock-chain';

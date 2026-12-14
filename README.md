@@ -65,7 +65,8 @@ Each type is an **opinion type descriptor**, not a Type NFT. The descriptor file
 in [`descriptors/opinion_types/`](./descriptors/opinion_types/). They are kept in this
 repository, because a node does not need to know them. The boxes
 are boxes of the reputation proof contract
-[`ergo-reputation-proof`](./descriptors/contracts/reputation/ergo-reputation-proof.descriptor):
+[`ergo-reputation-proof`](https://github.com/celaut-project/nodo/blob/dev/contract/descriptors/contracts/reputation/ergo-reputation-proof.descriptor)
+(the registry reads its ErgoTree, template hash and id from `sigma-reputation-system`):
 
 - **token 0** = the proof token; its amount in the box is the weight of the opinion
 - **R4** = the 32 bytes of the blake2b-256 digest of the **formal** of the opinion type.
@@ -149,8 +150,9 @@ The generated map `src/lib/registry/opinionTypes.generated.mjs` (from
 `node scripts/opinion-types.mjs`) is the single source of truth for these R4 values in
 this repo; `src/lib/registry/opinionTypes.test.mjs` recomputes them, compares the
 files with nodo, and checks that each cited id exists in nodo, in the descriptors of
-sigma-reputation-system, or among these types. After a change in nodo:
-`node scripts/opinion-types.mjs --sync`. The type `network-definition` replaces the
+sigma-reputation-system, or among these types. The contract constants (ErgoTree, template
+hash, protocol id) are not in this map: they come from `sigma-reputation-system`, so the
+registry keeps no copy of the protocol file. The type `network-definition` replaces the
 old type `strict-definition`.
 
 > **Status.** The reputation-systems authors accepted the new script. Nothing was

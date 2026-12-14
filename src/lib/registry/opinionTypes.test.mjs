@@ -13,7 +13,6 @@ import {
   render,
   OUTPUT,
   OPINION_TYPES_DIR,
-  PROTOCOL_FILE,
   NODO_DESCRIPTORS,
   OPINION_TYPE_CLASS_ID
 } from '../../../scripts/opinion-types.mjs';
@@ -21,9 +20,8 @@ import { parseDescriptorFile, formalValue, formalId } from './descriptorFile.mjs
 import {
   HASH_TYPE,
   OPINION_TYPES,
-  REPUTATION_TREE_HASH,
-  REPUTATION_ERGO_TREE
 } from './opinionTypes.generated.mjs';
+import { REPUTATION_TREE_HASH, REPUTATION_ERGO_TREE } from './core.mjs';
 
 const files = readdirSync(OPINION_TYPES_DIR).filter((f) => f.endsWith('.descriptor'));
 
@@ -56,11 +54,6 @@ describe('opinion types', () => {
   it('the template hash is the one nodo pins (tests/test_node_reputation.py)', () => {
     expect(REPUTATION_TREE_HASH).toBe('e94a322a97a2fccbe0a159d42614f57419e0e1a281c780b2c6abd242e6f9e512');
     expect(REPUTATION_ERGO_TREE).toMatch(/^19/);
-  });
-
-  it.skipIf(!existsSync(NODO_DESCRIPTORS))('the protocol file has the bytes of the nodo file', () => {
-    const nodoProtocol = join(NODO_DESCRIPTORS, 'contracts', 'reputation', 'ergo-reputation-proof.descriptor');
-    expect(readFileSync(PROTOCOL_FILE).equals(readFileSync(nodoProtocol))).toBe(true);
   });
 
   it.skipIf(!existsSync(NODO_DESCRIPTORS))('the class id is the id of the nodo class descriptor opinion-type', () => {
@@ -131,12 +124,5 @@ describe('cited ids', () => {
     for (const f of files) {
       for (const id of citedBy(join(OPINION_TYPES_DIR, f))) expect(id.startsWith(`${HASH_TYPE}:`)).toBe(true);
     }
-  });
-
-  it('the protocol file cites only descriptors of nodo', () => {
-    if (!existsSync(NODO_DESCRIPTORS)) return;
-    const nodo = idsOfNodo();
-    expect(nodo.size).toBeGreaterThan(100);
-    for (const id of citedBy(PROTOCOL_FILE)) expect(nodo.has(id)).toBe(true);
   });
 });
