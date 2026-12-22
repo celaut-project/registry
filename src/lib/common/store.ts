@@ -89,3 +89,6 @@ export const web_explorer_uri_box = createPersistentStore(
     'web_explorer_uri_box',
     DEFAULT_EXPLORER_URI_BOX
 );
+
+// How a landing page places its images and texts (see $lib/landing).
+export const landing_layout = createPersistentStore('landing_layout', 'magazine');

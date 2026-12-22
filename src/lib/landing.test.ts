@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { layoutOf, scoreOf, sniffImageType, readImageFile, imageDataUrl, MAX_IMAGE_BYTES } from './landing';
+import { layoutOf, scoreOf, sniffImageType, readImageFile, imageDataUrl, MAX_IMAGE_BYTES, rankComments, seededRandom, layoutNamed } from './landing';
 import { mockDb } from './mockDb';
 import {
   HASH_TYPE,
@@ -95,5 +95,28 @@ describe('demo mode', () => {
     // The objectives of the demo data have short ids.
     await mockDb.createObjectiveArtifact({ ...input, objectiveId: 'demo-001', fileId, positive: true });
     expect(await mockDb.loadObjectiveArtifacts('demo-001')).toHaveLength(1);
+  });
+});
+
+describe('the texts and the layout', () => {
+  const comment = (id: string, reputation: number, extra = {}) => ({
+    id, reputation, profileId: id, text: id, positive: true, timestamp: 1, isSpam: false, ...extra
+  });
+
+  it('shows only comments with burned ERG, the most reputation first', () => {
+    const found = rankComments([comment('low', 1), comment('none', 0), comment('spam', 99, { isSpam: true }), comment('high', 5)]);
+    expect(found.map((c) => c.id)).toEqual(['high', 'low']);
+  });
+
+  it('gives the same numbers for one seed, and others for another', () => {
+    const take = (seed: string) => Array.from({ length: 4 }, seededRandom(seed));
+    expect(take(OBJ)).toEqual(take(OBJ));
+    expect(take(OBJ)).not.toEqual(take(`${OBJ}x`));
+    expect(take(OBJ).every((n) => n >= 0 && n < 1)).toBe(true);
+  });
+
+  it('takes the magazine for an unknown layout', () => {
+    expect(layoutNamed('story')).toBe('story');
+    expect(layoutNamed('nope')).toBe('magazine');
   });
 });

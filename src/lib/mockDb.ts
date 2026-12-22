@@ -20,7 +20,8 @@ import type {
   DescriptorClaim,
   DescriptorClaimCreationInput,
   ObjectiveArtifact,
-  ObjectiveArtifactCreationInput
+  ObjectiveArtifactCreationInput,
+  PageComment
 } from './types';
 import { applyObjectiveInheritance, getDemoObjectives } from './api';
 import { objectiveIdOf, groupClaims, groupArtifacts, buildArtifactOpinion, isBlake2bId, bytesToHex } from './registry/core.mjs';
@@ -289,6 +290,35 @@ class MockDatabase implements DataProvider {
 
   async loadArtifactBytes(fileId: string): Promise<Uint8Array | null> {
     return this.files.get(fileId) ?? null;
+  }
+
+  /** Sample comments, so that the layouts of a page can be seen with no chain. */
+  async loadPageComments(thingId: string): Promise<PageComment[]> {
+    const isImage = isBlake2bId(thingId);
+    const ofImages: Array<Array<[string, boolean, number]>> = [
+      [
+        ['The diagram leaves out the fee of the step itself.', false, 13],
+        ['The before and after are very clear.', true, 6]
+      ],
+      [['The axis has no unit.', false, 9]],
+      [['This is the view that I want in the wallet.', true, 17]]
+    ];
+    const samples: Array<[string, boolean, number]> = isImage
+      ? ofImages[parseInt(thingId.slice(-2), 16) % ofImages.length]
+      : [
+          ['I never want to think about this again. That is the whole point.', true, 41],
+          ['The grouping step is where privacy is won or lost.', true, 29],
+          ['With low fees it is hardly worth it. Measure it by periods.', false, 13]
+        ];
+    return samples.map(([text, positive, erg], j) => ({
+      id: `${thingId}-${j}`,
+      profileId: `demo-profile-comment-${j + 1}`,
+      text,
+      positive,
+      reputation: erg * 1e9,
+      timestamp: 1_700_000_000 + j,
+      isSpam: false
+    }));
   }
 
   /** Reset the database to initial demo data. */

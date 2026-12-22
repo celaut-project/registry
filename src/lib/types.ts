@@ -386,6 +386,21 @@ export interface ObjectiveArtifactCreationInput {
   mainBox?: unknown;
 }
 
+/** A comment of the forum as a landing page shows it. */
+export interface PageComment {
+  id: string;
+  /** The proof token of the author. */
+  profileId: string;
+  /** Plain text. */
+  text: string;
+  /** For or against the thing that the comment is about. */
+  positive: boolean;
+  /** The ERG (nanoERG) that the profile of the author holds. */
+  reputation: number;
+  timestamp: number;
+  isSpam: boolean;
+}
+
 export type ClaimType = 'descriptor-synonym' | 'descriptor-subset';
 
 export interface ClaimDerivation {

@@ -7,7 +7,9 @@
         web_explorer_uri_tx,
         web_explorer_uri_token,
         web_explorer_uri_addr,
+        landing_layout,
     } from "$lib/common/store";
+    import { LANDING_LAYOUTS, layoutNamed } from "$lib/landing";
     import {
         DEFAULT_EXPLORER_URI_TX,
         DEFAULT_EXPLORER_URI_TOKEN,
@@ -54,15 +56,40 @@
         <Dialog.Header>
             <Dialog.Title class="flex items-center gap-2">
                 <Settings class="h-5 w-5" />
-                Web Explorer Configuration
+                Settings
             </Dialog.Title>
             <Dialog.Description>
-                Configure the blockchain explorer URLs used to view
+                How landing pages look, and the explorer URLs used to view
                 transactions, tokens, and addresses.
             </Dialog.Description>
         </Dialog.Header>
 
         <div class="space-y-4 py-4">
+            <!-- The layout changes at once: it is only a view. -->
+            <fieldset class="space-y-2">
+                <legend class="text-sm font-medium">Landing page layout</legend>
+                <div class="grid gap-2 sm:grid-cols-3">
+                    {#each LANDING_LAYOUTS as option}
+                        <label
+                            class="cursor-pointer rounded-lg border p-3 text-sm"
+                            class:border-primary={layoutNamed($landing_layout) === option.value}
+                            class:bg-muted={layoutNamed($landing_layout) === option.value}
+                        >
+                            <input
+                                class="mr-1"
+                                type="radio"
+                                name="landing-layout"
+                                value={option.value}
+                                checked={layoutNamed($landing_layout) === option.value}
+                                on:change={() => landing_layout.set(option.value)}
+                            />
+                            <span class="font-semibold">{option.name}</span>
+                            <span class="block text-xs text-muted-foreground">{option.summary}</span>
+                        </label>
+                    {/each}
+                </div>
+            </fieldset>
+
             <div class="space-y-2">
                 <Label for="tx-uri">Transaction URL</Label>
                 <Input
