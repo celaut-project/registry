@@ -27,6 +27,8 @@ jobs:
       - run: npm run build
         env:
           NODE_ENV: production
+          # The default heap limit of Node (about 2 GB) is too small for this build.
+          NODE_OPTIONS: --max-old-space-size=4096
       - uses: actions/upload-pages-artifact@v3
         with:
           path: build
