@@ -21,7 +21,9 @@ import type {
   NetworkDefinitionCreationInput,
   TrustFrameworkCreationInput,
   DescriptorClaim,
-  DescriptorClaimCreationInput
+  DescriptorClaimCreationInput,
+  ObjectiveArtifact,
+  ObjectiveArtifactCreationInput
 } from './types';
 
 /** Get the currently active data provider based on demo mode. */
@@ -101,4 +103,16 @@ export async function loadDescriptorClaims(formalId?: string): Promise<Descripto
 
 export async function createDescriptorClaim(input: DescriptorClaimCreationInput): Promise<string> {
   return getProvider().createDescriptorClaim(input);
+}
+
+export async function loadObjectiveArtifacts(objectiveId: string): Promise<ObjectiveArtifact[]> {
+  return getProvider().loadObjectiveArtifacts(objectiveId);
+}
+
+export async function createObjectiveArtifact(input: ObjectiveArtifactCreationInput): Promise<string> {
+  return getProvider().createObjectiveArtifact(input);
+}
+
+export async function loadArtifactBytes(fileId: string): Promise<Uint8Array | null> {
+  return getProvider().loadArtifactBytes(fileId);
 }

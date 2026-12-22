@@ -1,0 +1,44 @@
+tags: objective-artifact, artifact, image
+
+An opinion that an image belongs to an objective: a cover, a logo, or an image of a
+design or of a screen. A client builds a page about the objective from the opinions of
+the objective and these images.
+
+The object is the object of the objective: the 32 bytes of the digest of its formal. So
+a reader that has an objective finds its images with the object alone.
+
+The content is a JSON object in the canonical form of RFC 8785, with exactly these
+members:
+
+- description: a text for a person, with no markup. It can be empty.
+- file: the id of the image file: Hash.type then Hash.value, in base 16. The hash is
+  blake2b-256.
+- media_type: image/jpeg, image/png, image/svg+xml or image/webp.
+- role: cover (the wide image at the top of a page), logo (a small mark) or gallery
+  (any other image).
+- title: a short name for a person. It is not empty.
+
+Example of a content (the id is shorter here than in a real content):
+
+{"description":"","file":"0e57...9a1c...","media_type":"image/png","role":"cover","title":"Sorting at a glance"}
+
+The box does not hold the image. A reader gets the bytes from any source that gives
+bytes by this id, for example a source that a file-source opinion names, and it shows
+them only if their id is this id and their form is the media type.
+
+A positive opinion says that the image belongs to the objective and that its texts
+describe it correctly. A negative opinion with the same content says that it does not:
+for example the image is about another thing, or it is not fit to show.
+
+=== formal
+about=an image of the objective whose object is the object; positive, the image of content.file belongs to that objective and the texts of the content describe it correctly; negative, with the same content, it does not belong or the texts are not correct
+class=0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:1ddb84bedbc1afe05410e0081100b693ca4a3d6db46cdf6192b900d35856ee00
+content=the bytes that section 3.2 of the document 0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:71f31519673788a6f9c71ea280f6b4e64f70d01b70cfa4fb37a0a14ec9a700bb gives for one JSON value (the document 0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:e78d653d5ea7c64efc8f76d388c078c5465e49103fb2db7bd2a59eb894ee973e), in the characters of the concept 0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:7937597c838aca531c652d9a64185e0e06f076685da93effd1e4740b09c8788b, with no other byte; the value is an object (section 4 of the document 0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:e78d653d5ea7c64efc8f76d388c078c5465e49103fb2db7bd2a59eb894ee973e) with only the members description, file, media_type, role and title, each one time; in each object of the value, no name is two times; no string has a code point from D800 to DFFF in base 16 that is not one of a pair (section 8.2 of the document 0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:e78d653d5ea7c64efc8f76d388c078c5465e49103fb2db7bd2a59eb894ee973e)
+content.description=a string: a text for a person about the image, with no markup; it can be empty
+content.file=a string: Hash.type then Hash.value of the bytes of one image file, with no other byte, where Hash.type is 0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8 and Hash.value is the digest of those bytes with that hash, in the digits 0 to 9 and the letters a to f, two characters for each byte, in the order of the bytes, the high 4 bits first; a reader gets the bytes of the file from any source that gives bytes by this id, and uses them only if their id, with the same hash, is this id
+content.media_type=one of the strings image/jpeg, image/png, image/svg+xml and image/webp: the media type of the bytes of the file
+content.role=one of the strings cover, gallery and logo: the place that the publisher gives to the image in a page
+content.title=a string that is not empty: a short name of the image, for a person
+name=objective-artifact
+object=the object of an opinion of the type 0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:01022a950cf4942ad382f2b04c0da27ab35d2c0bf3105539542b730254319deb, with no change: the 32 bytes of the digest of the formal of the objective
+reader=a reader does not use an opinion whose content does not have the form of the line content; it shows the image only if the id of the bytes is content.file and the bytes have the form of content.media_type; it does not run code of an image; the reader decides which opinions it trusts

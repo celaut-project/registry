@@ -353,6 +353,39 @@ export interface NetworkDefinitionCreationInput {
   contentSource?: ContentSourceOffer;
 }
 
+export type ArtifactRole = 'cover' | 'logo' | 'gallery';
+
+/** An image of an objective, with the positive and the negative opinions about it. */
+export interface ObjectiveArtifact {
+  /** The id of the content of the opinion. */
+  id: string;
+  objectiveId: string;
+  title: string;
+  description: string;
+  role: ArtifactRole;
+  mediaType: string;
+  /** The blake2b-256 id of the image file. */
+  fileId: string;
+  positiveAmount: number;
+  negativeAmount: number;
+  opinions: Array<{ boxId: string; profileId: string; amount: number; positive: boolean; reputation?: number }>;
+}
+
+/** Input for publishing an opinion about an image of an objective. */
+export interface ObjectiveArtifactCreationInput {
+  objectiveId: string;
+  title: string;
+  description: string;
+  role: ArtifactRole;
+  mediaType: string;
+  fileId: string;
+  positive: boolean;
+  /** The bytes of the image. Demo mode keeps them; the chain does not. */
+  bytes?: Uint8Array;
+  tokenAmount?: number;
+  mainBox?: unknown;
+}
+
 export type ClaimType = 'descriptor-synonym' | 'descriptor-subset';
 
 export interface ClaimDerivation {

@@ -40,6 +40,7 @@ import {
   buildServiceMetadataOpinion,
   buildSynonymOpinion,
   buildSubsetOpinion,
+  buildArtifactOpinion,
   buildGenericOpinion
 } from '../src/lib/registry/core.mjs';
 import { parseReserveBox, publishOpinionWithSigner } from '../src/lib/registry/opinionTx.mjs';
@@ -142,6 +143,7 @@ export const createServiceData = tool(buildServiceDataOpinion);
 export const createServiceMetadata = tool(buildServiceMetadataOpinion);
 export const createDescriptorSynonym = tool(buildSynonymOpinion);
 export const createDescriptorSubset = tool(buildSubsetOpinion);
+export const createObjectiveArtifact = tool(buildArtifactOpinion);
 
 /**
  * A generic opinion of any registry type, for example a dispute: positive = false with

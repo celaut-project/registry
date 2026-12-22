@@ -40,7 +40,10 @@ import {
   loadNetworkDefinitions,
   loadNetworkDefinition,
   loadTrustFrameworks,
-  loadDescriptorClaims
+  loadDescriptorClaims,
+  loadObjectiveArtifacts,
+  ARTIFACT_ROLES,
+  ARTIFACT_MEDIA_TYPES
 } from '../src/lib/registry/core.mjs';
 import { describeOpinionTypes, listTypes, computeTypeId } from './types.mjs';
 
@@ -74,6 +77,11 @@ const SERVICE_ID = ID('The service id, with its hash type');
 const FORMAL_ID = (what) => ID(`${what} (64 hex, a colon, 64 hex)`);
 
 const TOOLS = [
+  {
+    name: 'load_objective_artifacts',
+    description: 'The images that opinions give to an objective (cover, logo, gallery), with positive and negative opinions. It gives the file id of each image, not its bytes.',
+    inputSchema: { type: 'object', properties: { objectiveId: ID('The objective id') }, required: ['objectiveId'], additionalProperties: false }
+  },
   {
     name: 'load_descriptor_claims',
     description: 'The claims of synonym and of subset about descriptors, with positive and negative opinions. With formalId, the claims that name it in one of the two positions. For a subset, firstId is the subset and secondId is the whole. The registry does not decide which claims to trust.',
@@ -396,6 +404,24 @@ const TOOLS = [
     }
   },
   {
+    name: 'create_objective_artifact',
+    description: 'Publish an objective-artifact opinion: an image belongs to an objective (positive false: it does not). The content names the file by its blake2b-256 id; publish a file-source of the file so that readers can get it.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ...PUBLISH_COMMON,
+        objectiveId: ID('The objective id'),
+        fileId: ID('The blake2b-256 id of the image file'),
+        title: { type: 'string', description: 'A short name of the image.' },
+        description: { type: 'string', description: 'Plain text. Can be empty.' },
+        role: { type: 'string', enum: [...ARTIFACT_ROLES] },
+        mediaType: { type: 'string', enum: [...ARTIFACT_MEDIA_TYPES] }
+      },
+      required: ['mainBoxId', 'objectiveId', 'fileId', 'title', 'role', 'mediaType'],
+      additionalProperties: false
+    }
+  },
+  {
     name: 'create_opinion',
     description: 'Publish a generic opinion of a registry type, for example a dispute: positive false (the default here) with the same object and content as the opinion that it disputes. object and content are UTF-8 text, or base 16 with hex: true (the bytes of a Service id are Hash.type then Hash.value).',
     inputSchema: {
@@ -446,6 +472,7 @@ const HANDLERS = {
   load_service_metadata: async ({ serviceId }) => loadServiceMetadata(serviceId),
   load_network_definitions: async ({ networkId } = {}) =>
     networkId ? [await loadNetworkDefinition(networkId)].filter(Boolean) : loadNetworkDefinitions(),
+  load_objective_artifacts: async ({ objectiveId }) => loadObjectiveArtifacts(objectiveId),
   load_descriptor_claims: async ({ formalId } = {}) => loadDescriptorClaims(formalId),
   load_trust_frameworks: async ({ networkId }) =>
     loadTrustFrameworks(networkId, undefined, { definition: await loadNetworkDefinition(networkId) }),
@@ -461,6 +488,7 @@ const HANDLERS = {
   create_service_metadata: async (args) => (await publish()).createServiceMetadata(args),
   create_descriptor_synonym: async (args) => (await publish()).createDescriptorSynonym(args),
   create_descriptor_subset: async (args) => (await publish()).createDescriptorSubset(args),
+  create_objective_artifact: async (args) => (await publish()).createObjectiveArtifact(args),
   create_opinion: async (args) => (await publish()).createOpinion(args),
   submit_signed_transaction: async (args) => (await publish()).submitSignedTransaction(args)
 };

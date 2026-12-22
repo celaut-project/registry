@@ -67,7 +67,8 @@ export const TYPE = Object.freeze({
   SERVICE_DATA: 'service-data',
   SERVICE_METADATA: 'service-metadata',
   DESCRIPTOR_SYNONYM: 'descriptor-synonym',
-  DESCRIPTOR_SUBSET: 'descriptor-subset'
+  DESCRIPTOR_SUBSET: 'descriptor-subset',
+  ARTIFACT: 'objective-artifact'
 });
 
 /** The types whose object is a pair of descriptor ids: a claim about two formals. */
@@ -1214,6 +1215,49 @@ export async function loadTrustFrameworks(networkId, explorerUri = DEFAULT_EXPLO
     .filter(Boolean);
 }
 
+// ── Artifacts of an objective ───────────────────────────────────────────────
+
+export const ARTIFACT_ROLES = Object.freeze(['cover', 'logo', 'gallery']);
+export const ARTIFACT_MEDIA_TYPES = Object.freeze(['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml']);
+
+/** The content of an objective-artifact opinion, or undefined if it breaks the form of its type. */
+export function parseArtifactContent(bytes) {
+  const c = jsonObjectOf(bytes);
+  if (!c || !hasExactly(c, ['description', 'file', 'media_type', 'role', 'title'])) return undefined;
+  if (!isStr(c.description) || !isStr(c.title) || c.title === '') return undefined;
+  if (!ARTIFACT_ROLES.includes(c.role) || !ARTIFACT_MEDIA_TYPES.includes(c.media_type)) return undefined;
+  const fileId = isStr(c.file) ? idFromHex(c.file) : undefined;
+  if (!fileId || !isBlake2bId(fileId)) return undefined;
+  return { title: c.title, description: c.description, role: c.role, mediaType: c.media_type, fileId };
+}
+
+/** The artifacts of parsed objective-artifact opinions of one objective, one per content. */
+export function groupArtifacts(ops, objectiveId) {
+  const artifacts = new Map();
+  for (const op of ops) {
+    const c = op.content ? parseArtifactContent(op.content) : undefined;
+    if (!c) continue;
+    const id = contentIdOf(op);
+    let artifact = artifacts.get(id);
+    if (!artifact) {
+      artifact = { id, objectiveId, ...c, positiveAmount: 0, negativeAmount: 0, opinions: [] };
+      artifacts.set(id, artifact);
+    }
+    artifact[op.positive ? 'positiveAmount' : 'negativeAmount'] += op.amount;
+    artifact.opinions.push(opinionRef(op));
+  }
+  return [...artifacts.values()];
+}
+
+/**
+ * The artifacts of an objective, with positive and negative opinions. The registry does not
+ * decide which ones to show (see `src/lib/landing.ts` for the choice of the web app).
+ */
+export async function loadObjectiveArtifacts(objectiveId, explorerUri = DEFAULT_EXPLORER_API) {
+  if (!isBlake2bId(objectiveId)) return [];
+  return groupArtifacts(await loadOpinions(TYPE.ARTIFACT, objectOfId(objectiveId), explorerUri), objectiveId);
+}
+
 // ── Claims about descriptors (synonym and subset) ───────────────────────────
 //
 // R5 is the text `<id>,<id>`: two ids of formals with the same hash type. For a synonym the
@@ -1568,6 +1612,24 @@ export function buildServiceMetadataOpinion(input, opts) {
     tags: sortedUnique((c.tags ?? []).map(String))
   });
   return plan(TYPE.SERVICE_METADATA, idToBytes(input.serviceId), content, opts);
+}
+
+/** objective-artifact: R5 = the digest of the objective; the content names an image file by its id. */
+export function buildArtifactOpinion(input, opts) {
+  need(isBlake2bId(input.objectiveId), `objectiveId must be an objective id (got ${input.objectiveId})`);
+  need(isBlake2bId(input.fileId), `fileId must be the id of the file with blake2b-256 (got ${input.fileId})`);
+  const content = canonicalJson({
+    description: String(input.description ?? ''),
+    file: idToHex(input.fileId),
+    media_type: input.mediaType,
+    role: input.role,
+    title: String(input.title ?? '')
+  });
+  need(
+    parseArtifactContent(content),
+    `The artifact is not valid: a title, a role (${ARTIFACT_ROLES.join(', ')}) and a media type (${ARTIFACT_MEDIA_TYPES.join(', ')}).`
+  );
+  return { ...plan(TYPE.ARTIFACT, objectOfId(input.objectiveId), content, opts), id: opinionIdOf(content) };
 }
 
 /** The content of a claim: empty, or for a synonym the lines of a derivation. */

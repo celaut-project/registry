@@ -18,10 +18,12 @@ import type {
   NetworkDefinitionCreationInput,
   TrustFrameworkCreationInput,
   DescriptorClaim,
-  DescriptorClaimCreationInput
+  DescriptorClaimCreationInput,
+  ObjectiveArtifact,
+  ObjectiveArtifactCreationInput
 } from './types';
 import { applyObjectiveInheritance, getDemoObjectives } from './api';
-import { objectiveIdOf, groupClaims, bytesToHex } from './registry/core.mjs';
+import { objectiveIdOf, groupClaims, groupArtifacts, buildArtifactOpinion, isBlake2bId, bytesToHex } from './registry/core.mjs';
 import { claimPlanOf } from './descriptorClaims';
 
 class MockDatabase implements DataProvider {
@@ -29,6 +31,9 @@ class MockDatabase implements DataProvider {
   private writeCounter = 0;
   /** The claim opinions published in this session. */
   private claimOpinions: any[] = [];
+  /** The artifact opinions and the image files of this session. */
+  private artifactOpinions: any[] = [];
+  private files = new Map<string, Uint8Array>();
 
   constructor() {
     this.objectives = getDemoObjectives();
@@ -259,6 +264,31 @@ class MockDatabase implements DataProvider {
       amount: input.tokenAmount ?? 1
     });
     return txId;
+  }
+
+  async loadObjectiveArtifacts(objectiveId: string): Promise<ObjectiveArtifact[]> {
+    const ops = this.artifactOpinions.filter((op) => op.objectiveId === objectiveId);
+    return groupArtifacts(ops, objectiveId) as ObjectiveArtifact[];
+  }
+
+  async createObjectiveArtifact(input: ObjectiveArtifactCreationInput): Promise<string> {
+    // A demo objective has a short id: the plan takes the id of that text.
+    const objectiveId = isBlake2bId(input.objectiveId) ? input.objectiveId : objectiveIdOf(input.objectiveId);
+    const plan = buildArtifactOpinion({ ...input, objectiveId }, { positive: input.positive });
+    const txId = this.createTxId('artifact');
+    if (input.bytes) this.files.set(input.fileId, input.bytes);
+    this.artifactOpinions.push({
+      ...plan,
+      objectiveId: input.objectiveId,
+      boxId: txId,
+      tokenId: this.getProfileId(input.mainBox),
+      amount: input.tokenAmount ?? 1
+    });
+    return txId;
+  }
+
+  async loadArtifactBytes(fileId: string): Promise<Uint8Array | null> {
+    return this.files.get(fileId) ?? null;
   }
 
   /** Reset the database to initial demo data. */

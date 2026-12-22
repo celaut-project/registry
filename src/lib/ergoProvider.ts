@@ -18,7 +18,9 @@ import type {
   NetworkDefinitionCreationInput,
   TrustFrameworkCreationInput,
   DescriptorClaim,
-  DescriptorClaimCreationInput
+  DescriptorClaimCreationInput,
+  ObjectiveArtifact,
+  ObjectiveArtifactCreationInput
 } from './types';
 import { loadObjectives as apiLoadObjectives, loadCoverages as apiLoadCoverages, loadBenchmarkCoverages as apiLoadBenchmarkCoverages, loadBenchmarks as apiLoadBenchmarks, loadResults as apiLoadResults } from './api';
 import { ApiError } from './types';
@@ -31,11 +33,17 @@ import {
   buildServiceMetadataOpinion,
   buildNetworkDefinitionOpinion,
   buildTrustFrameworkOpinion,
-  loadDescriptorClaims
+  loadDescriptorClaims,
+  loadObjectiveArtifacts,
+  buildArtifactOpinion,
+  objectOfId,
+  bytesToHex
 } from './registry/core.mjs';
+import { createFileSourceContentStore } from 'source-application';
+import { MAX_IMAGE_BYTES } from './landing';
 import { claimPlanOf } from './descriptorClaims';
 import { parseReserveBox, publishOpinionWithSigner, NautilusSigner } from './registry/opinionTx.mjs';
-import { EXPLORER_API } from './api';
+import { EXPLORER_API, hydrateReputations } from './api';
 import { offerFileSource, writeStore } from './contentStore';
 
 /**
@@ -90,6 +98,8 @@ async function publish(
 }
 
 const opts = { positive: true, locked: LOCKED };
+
+const imageStore = createFileSourceContentStore({ explorerUri: EXPLORER_API, maxBytes: MAX_IMAGE_BYTES });
 
 class ErgoDataProvider implements DataProvider {
   async loadObjectives(): Promise<Objective[]> {
@@ -211,6 +221,21 @@ class ErgoDataProvider implements DataProvider {
   async createDescriptorClaim(input: DescriptorClaimCreationInput): Promise<string> {
     const plan = claimPlanOf(input, { locked: LOCKED });
     return publish(plan, input.tokenAmount, input.mainBox, 'claim', 'CREATE_DESCRIPTOR_CLAIM_FAILED');
+  }
+
+  async loadObjectiveArtifacts(objectiveId: string): Promise<ObjectiveArtifact[]> {
+    const artifacts = (await loadObjectiveArtifacts(objectiveId, EXPLORER_API)) as ObjectiveArtifact[];
+    await hydrateReputations(artifacts.flatMap((a) => a.opinions));
+    return artifacts;
+  }
+
+  async createObjectiveArtifact(input: ObjectiveArtifactCreationInput): Promise<string> {
+    const plan = buildArtifactOpinion(input, { positive: input.positive, locked: LOCKED });
+    return publish(plan, input.tokenAmount, input.mainBox, 'artifact', 'CREATE_ARTIFACT_FAILED');
+  }
+
+  async loadArtifactBytes(fileId: string): Promise<Uint8Array | null> {
+    return imageStore.resolve(bytesToHex(objectOfId(fileId)));
   }
 }
 

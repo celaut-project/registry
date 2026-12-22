@@ -17,7 +17,9 @@ import type {
   NetworkDefinitionCreationInput,
   TrustFrameworkCreationInput,
   DescriptorClaim,
-  DescriptorClaimCreationInput
+  DescriptorClaimCreationInput,
+  ObjectiveArtifact,
+  ObjectiveArtifactCreationInput
 } from './types';
 
 export interface DataProvider {
@@ -71,4 +73,13 @@ export interface DataProvider {
 
   /** Publish an opinion for or against a claim of synonym or of subset. */
   createDescriptorClaim(input: DescriptorClaimCreationInput): Promise<string>;
+
+  /** The images of an objective, with the reputation of each opinion. */
+  loadObjectiveArtifacts(objectiveId: string): Promise<ObjectiveArtifact[]>;
+
+  /** Publish an opinion for or against an image of an objective. */
+  createObjectiveArtifact(input: ObjectiveArtifactCreationInput): Promise<string>;
+
+  /** The bytes of an image file by its id, or null if no source gives them. */
+  loadArtifactBytes(fileId: string): Promise<Uint8Array | null>;
 }
