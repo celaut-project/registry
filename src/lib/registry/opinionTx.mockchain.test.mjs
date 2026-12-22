@@ -20,7 +20,10 @@ import {
   buildCoverageOpinion,
   buildResultOpinion,
   buildServiceDataOpinion,
-  buildNetworkDefinitionOpinion
+  buildNetworkDefinitionOpinion,
+  buildSynonymOpinion,
+  buildSubsetOpinion,
+  parseClaimObject
 } from './core.mjs';
 import { publishOpinionWithSigner, parseReserveBox } from './opinionTx.mjs';
 
@@ -87,6 +90,22 @@ describe('the library and the registry agree on the contract', () => {
 });
 
 describe('the contract accepts the registry transactions (mock chain)', () => {
+  const [A, B] = ['a', 'b'].map((c) => `${HASH_TYPE}:${c.repeat(64)}`);
+  it.each([
+    ['a synonym with no content', buildSynonymOpinion({ ids: [A, B] }, { positive: false })],
+    ['a synonym with a derivation', buildSynonymOpinion({ ids: [A, B], derivation: { from: A, pairs: [] } })],
+    ['a subset', buildSubsetOpinion({ subsetId: B, wholeId: A })]
+  ])('%s: the object stays in R5 (not its digest)', async (_, plan) => {
+    const env = setup();
+    const { ok, tx } = await run(env, plan);
+    expect(ok).toBe(true);
+    const op = opinionOf(tx, plan);
+    expect(op.object).toEqual(plan.object);
+    expect(op.content).toEqual(plan.content);
+    expect(op.positive).toBe(plan.positive);
+    expect(parseClaimObject(op.object, plan.type)).toBeDefined();
+  });
+
   it('an inline objective (content is text, written by the library)', async () => {
     const s = setup();
     const plan = buildObjectiveOpinion({ name: 'n', prose: 'p', formal: 'f=1' });

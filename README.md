@@ -104,6 +104,33 @@ those bytes, with no colon.
 | Trust framework | the network id (32 bytes) | canonical JSON `{actions: [{access, name, trust}]}`, sorted by name | the opinion id of the content |
 | Service data | the service id (`Hash.type` then `Hash.value`) | a serialized `celaut.Service` fragment (bytes) | none |
 | Service metadata | the service id | canonical JSON `{description, name, tags}` | none |
+| Descriptor synonym | UTF-8 text `<id>,<id>`: two formal ids, sorted | empty, or a derivation (lines of text) | none |
+| Descriptor subset | UTF-8 text `<id>,<id>`: the subset, then the whole | empty | none |
+
+### Claims about descriptors
+
+`descriptor-synonym` says that two formals have one meaning. `descriptor-subset` says that
+the first formal is a subset of the second. A positive opinion makes the claim, and a
+negative opinion rejects it.
+
+The object is two ids `<type>:<digest>` as text, with one comma and no other byte. Each
+part has 64 lowercase hex characters. The two ids are different and have the same hash
+type. The ids of a synonym are sorted by their bytes.
+
+The content of a synonym can be a derivation, which a reader checks with the two formals:
+a line `from=<id>` with one of the two ids, then one line `<old id>=<new id>` for each
+replaced id, sorted by their bytes and separated by one byte 10, with no byte 10 at the end.
+
+To publish, use `buildSynonymOpinion` or `buildSubsetOpinion` (MCP:
+`create_descriptor_synonym`, `create_descriptor_subset`). To read, use
+`loadDescriptorClaims(formalId)` (MCP: `load_descriptor_claims`). The Explorer matches R5
+only as a whole, so the reader searches by type and filters by the id.
+
+In the web app, the **Claims** tab publishes an opinion on a claim (`ClaimsPage.svelte`),
+lists the claims by formal id, and lets the user support or reject a listed claim.
+
+These two types are types of the node (nodo): their descriptor files are byte-for-byte
+copies of the files of nodo, so the two projects use one R4.
 
 The opinion id of a content is the blake2b-256 digest of its bytes. The writer
 serializes JSON as the canonical JSON of RFC 8785 (members sorted by UTF-16 code
@@ -136,15 +163,17 @@ opinions with `locked = false` (the author can change them).
 
 | Type | Descriptor id (R4 is the part after the colon) |
 |---|---|
-| `objective` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:abaedca7c353f8fce01ebf0566ba222951af293a54a3e2dc8d722e440d9b5be2` |
-| `objective-benchmark` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:91c2b0d7ce4edcbd2cfe3176840408c355846515452372a217f765f402e0671c` |
-| `benchmark-result` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:a91895e603ec3ffd912817342e683ce940aa5d52c8e19df083733c5cca6c87ec` |
-| `objective-coverage` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:e46bcc96c04798f556236b19991bd46c9160d4413632cb95352eef204d017360` |
-| `benchmark-runner` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:23deb75e6b4a9f519f18f8a5c77e71507d042f4e73d29a4a8336536ef267ed80` |
-| `network-definition` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:26e60d9297dede3272360b822a21158393a3967398ecfc0ec32606c0570e297a` |
-| `dependency-trust-framework` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:26cb9f9c74d91fa2130fb71994b85b5affd46544d416bf5b43b22342866755b0` |
-| `service-data` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:c87de48af1abbaefcf96d92e970c8a969793b2e96fe1f2c6454ee748e4c6e59d` |
-| `service-metadata` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:c089b90faefe40b106147f6841009579f3c3fdecfc07043bbb41ca88dd2757f0` |
+| `objective` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:01022a950cf4942ad382f2b04c0da27ab35d2c0bf3105539542b730254319deb` |
+| `objective-benchmark` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:48a2a054085b1d30e89583f0d0f5238e37d77097e41c0856f44abd491105148b` |
+| `benchmark-result` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:10bc436725eb7c31f5c3f210a612ae630dec4c8628b0b8ea5c3fc0b2f5e3eec4` |
+| `objective-coverage` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:24436ce3005d6a2e822ead8c7ddad99a9b42f1c560cc02552d796a005d282f2c` |
+| `benchmark-runner` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:3eaf50fcd6597121a7bae91913381aea6d7243ffa95923a5ff5c62595947cfe8` |
+| `network-definition` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:6cccd21a3d3d34e2da43ec585044b18f38b1ad1f6cab5fd9d7a1f4acc24a34d6` |
+| `dependency-trust-framework` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:21c563cb615625026d2121cf9a014a648a4b6625eafbd8a7f3fe47671480bd6e` |
+| `service-data` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:9a86086b92f46f7e9638180916f99c3abae94657c91821804692031fbc25ccda` |
+| `service-metadata` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:4cb6a4a72c900836ae28bfec58d72cc7152ce5ca68c93d3c6328b8db29fc1920` |
+| `descriptor-synonym` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:8667fe083aa537cb5b9b79bc067856dc620642dfb688d66b8d03c219f5e1ed0b` |
+| `descriptor-subset` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:184a1ebf68416074882ea3a038f40f1e1b8cc81d751d85d0e1cfefa813c11462` |
 
 The generated map `src/lib/registry/opinionTypes.generated.mjs` (from
 `node scripts/opinion-types.mjs`) is the single source of truth for these R4 values in

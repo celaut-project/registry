@@ -16,14 +16,19 @@ import type {
   ResultCreationInput,
   ServiceInfoCreationInput,
   NetworkDefinitionCreationInput,
-  TrustFrameworkCreationInput
+  TrustFrameworkCreationInput,
+  DescriptorClaim,
+  DescriptorClaimCreationInput
 } from './types';
 import { applyObjectiveInheritance, getDemoObjectives } from './api';
-import { objectiveIdOf } from './registry/core.mjs';
+import { objectiveIdOf, groupClaims, bytesToHex } from './registry/core.mjs';
+import { claimPlanOf } from './descriptorClaims';
 
 class MockDatabase implements DataProvider {
   private objectives: Objective[];
   private writeCounter = 0;
+  /** The claim opinions published in this session. */
+  private claimOpinions: any[] = [];
 
   constructor() {
     this.objectives = getDemoObjectives();
@@ -236,6 +241,24 @@ class MockDatabase implements DataProvider {
 
   async createTrustFramework(_input: TrustFrameworkCreationInput): Promise<string> {
     return this.createTxId('trust-framework');
+  }
+
+  async loadDescriptorClaims(formalId?: string): Promise<DescriptorClaim[]> {
+    return groupClaims(this.claimOpinions, formalId) as DescriptorClaim[];
+  }
+
+  async createDescriptorClaim(input: DescriptorClaimCreationInput): Promise<string> {
+    // The plan of the live mode, so that demo mode refuses the same claims.
+    const plan = claimPlanOf(input);
+    const txId = this.createTxId('descriptor-claim');
+    this.claimOpinions.push({
+      ...plan,
+      objectHex: bytesToHex(plan.object),
+      boxId: txId,
+      tokenId: this.getProfileId(input.mainBox),
+      amount: input.tokenAmount ?? 1
+    });
+    return txId;
   }
 
   /** Reset the database to initial demo data. */

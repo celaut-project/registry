@@ -39,7 +39,8 @@ import {
   loadServiceMetadata,
   loadNetworkDefinitions,
   loadNetworkDefinition,
-  loadTrustFrameworks
+  loadTrustFrameworks,
+  loadDescriptorClaims
 } from '../src/lib/registry/core.mjs';
 import { describeOpinionTypes, listTypes, computeTypeId } from './types.mjs';
 
@@ -70,7 +71,14 @@ const PUBLISH_COMMON = {
 };
 const SERVICE_ID = ID('The service id, with its hash type');
 
+const FORMAL_ID = (what) => ID(`${what} (64 hex, a colon, 64 hex)`);
+
 const TOOLS = [
+  {
+    name: 'load_descriptor_claims',
+    description: 'The claims of synonym and of subset about descriptors, with positive and negative opinions. With formalId, the claims that name it in one of the two positions. For a subset, firstId is the subset and secondId is the whole. The registry does not decide which claims to trust.',
+    inputSchema: { type: 'object', properties: { formalId: FORMAL_ID('The id of a formal') }, additionalProperties: false }
+  },
   {
     name: 'list_types',
     description: 'The opinion types of the registry in short form: name, descriptor id, R4, tags and prose. Use describe_opinion_types to get the formals.',
@@ -343,6 +351,51 @@ const TOOLS = [
     }
   },
   {
+    name: 'create_descriptor_synonym',
+    description: 'Publish a descriptor-synonym opinion: two formal ids have one meaning (positive false: they do not). R5 = the two ids sorted, with one comma.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ...PUBLISH_COMMON,
+        ids: { type: 'array', items: FORMAL_ID('A formal id'), minItems: 2, maxItems: 2, description: 'The two formal ids, in any order. Same hash type.' },
+        derivation: {
+          type: 'object',
+          description: 'Optional proof that a reader can check: the formal of `from` with each old id replaced by its new id is the formal of the other id.',
+          properties: {
+            from: FORMAL_ID('One of the two ids'),
+            pairs: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: { old: FORMAL_ID('The old id'), new: FORMAL_ID('The new id') },
+                required: ['old', 'new'],
+                additionalProperties: false
+              }
+            }
+          },
+          required: ['from', 'pairs'],
+          additionalProperties: false
+        }
+      },
+      required: ['mainBoxId', 'ids'],
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'create_descriptor_subset',
+    description: 'Publish a descriptor-subset opinion: the formal subsetId is a subset of the formal wholeId (positive false: it is not). The order matters.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ...PUBLISH_COMMON,
+        subsetId: FORMAL_ID('The id of the smaller formal'),
+        wholeId: FORMAL_ID('The id of the full formal')
+      },
+      required: ['mainBoxId', 'subsetId', 'wholeId'],
+      additionalProperties: false
+    }
+  },
+  {
     name: 'create_opinion',
     description: 'Publish a generic opinion of a registry type, for example a dispute: positive false (the default here) with the same object and content as the opinion that it disputes. object and content are UTF-8 text, or base 16 with hex: true (the bytes of a Service id are Hash.type then Hash.value).',
     inputSchema: {
@@ -393,6 +446,7 @@ const HANDLERS = {
   load_service_metadata: async ({ serviceId }) => loadServiceMetadata(serviceId),
   load_network_definitions: async ({ networkId } = {}) =>
     networkId ? [await loadNetworkDefinition(networkId)].filter(Boolean) : loadNetworkDefinitions(),
+  load_descriptor_claims: async ({ formalId } = {}) => loadDescriptorClaims(formalId),
   load_trust_frameworks: async ({ networkId }) =>
     loadTrustFrameworks(networkId, undefined, { definition: await loadNetworkDefinition(networkId) }),
   // Publish handlers lazy-import the publish surface so the read-only tools keep
@@ -405,6 +459,8 @@ const HANDLERS = {
   create_trust_framework: async (args) => (await publish()).createTrustFramework(args),
   create_service_data: async (args) => (await publish()).createServiceData(args),
   create_service_metadata: async (args) => (await publish()).createServiceMetadata(args),
+  create_descriptor_synonym: async (args) => (await publish()).createDescriptorSynonym(args),
+  create_descriptor_subset: async (args) => (await publish()).createDescriptorSubset(args),
   create_opinion: async (args) => (await publish()).createOpinion(args),
   submit_signed_transaction: async (args) => (await publish()).submitSignedTransaction(args)
 };

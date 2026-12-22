@@ -14,7 +14,8 @@ import {
   OUTPUT,
   OPINION_TYPES_DIR,
   NODO_DESCRIPTORS,
-  OPINION_TYPE_CLASS_ID
+  OPINION_TYPE_CLASS_ID,
+  NODO_OPINION_TYPES
 } from '../../../scripts/opinion-types.mjs';
 import { parseDescriptorFile, formalValue, formalId } from './descriptorFile.mjs';
 import {
@@ -59,6 +60,17 @@ describe('opinion types', () => {
   it.skipIf(!existsSync(NODO_DESCRIPTORS))('the class id is the id of the nodo class descriptor opinion-type', () => {
     const { formal } = parseDescriptorFile(readFileSync(join(NODO_DESCRIPTORS, 'classes', 'opinion-type.descriptor')));
     expect(formalId(formal)).toBe(OPINION_TYPE_CLASS_ID);
+  });
+});
+
+describe.skipIf(!existsSync(NODO_DESCRIPTORS))('the types of nodo', () => {
+  it('each file is byte for byte the file of nodo, so the two give one R4', () => {
+    for (const name of NODO_OPINION_TYPES) {
+      const file = `${name}.descriptor`;
+      expect(readFileSync(join(OPINION_TYPES_DIR, file))).toEqual(
+        readFileSync(join(NODO_DESCRIPTORS, 'opinion_types', file))
+      );
+    }
   });
 });
 

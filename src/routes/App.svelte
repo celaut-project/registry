@@ -62,6 +62,7 @@
   import { demoMode } from "$lib/config";
   import { viewedProfileId, viewedNetworkId, viewedServiceId, networkPageReturn } from "$lib/stores";
   import NetworkPage from "$lib/components/celaut/NetworkPage.svelte";
+  import ClaimsPage from "$lib/components/celaut/ClaimsPage.svelte";
   import ServicePage from "$lib/components/celaut/ServicePage.svelte";
 
   // ── Reputation threshold for hiding related objectives ─────────────────────────
@@ -119,7 +120,7 @@
   // demand.
   let showAdvancedFilters = false;
   // "" = no tab highlighted (used while the profile-detail view is open).
-  let activeTab: "gallery" | "submit" | "profile" | "networks" | "howitworks" | "" = "gallery";
+  let activeTab: "gallery" | "submit" | "profile" | "networks" | "claims" | "howitworks" | "" = "gallery";
   let detailVisible = false;
   // When the Submit tab is reached via "Modify Objective", remember the objective the
   // user came from so we can offer a back button to its detail view (mirrors
@@ -1367,6 +1368,13 @@
         </button>
         <button
           class="tab-btn"
+          class:active={activeTab === "claims"}
+          on:click={() => openTab("claims")}
+        >
+          Claims
+        </button>
+        <button
+          class="tab-btn"
           class:active={activeTab === "howitworks"}
           on:click={() => openTab("howitworks")}
         >
@@ -1706,6 +1714,12 @@
       <!-- ── Networks tab — decentralized network definitions (browse list) ──── -->
       <section class="container mx-auto px-8 py-8">
         <NetworkPage networkId="browse" on:back={() => openTab("gallery")} />
+      </section>
+
+    {:else if activeTab === "claims"}
+      <!-- ── Claims tab — synonym and subset claims about descriptors ────────── -->
+      <section class="container mx-auto px-8 py-8">
+        <ClaimsPage />
       </section>
 
     {:else if activeTab === "howitworks"}
