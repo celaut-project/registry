@@ -93,6 +93,7 @@
   // ── Callback props ────────────────────────────────────────────────────────
   export let backToGallery: () => void;
   export let selectObjective: (objective: Objective) => void;
+  export let openLanding: (objective: Objective) => void;
   export let forkObjective: (objective: Objective) => void;
   export let discussRelationship: (sibling: Objective) => void;
   export let refreshObjectives: (boxId?: string | null) => Promise<void>;
@@ -178,6 +179,9 @@
           <span class="detail-domain-badge">{selectedObjective.domain}</span>
         {/if}
         <div class="detail-header-actions">
+          <button class="share-objective-btn" on:click={() => openLanding(selectedObjective)}>
+            Landing page
+          </button>
           <button class="share-objective-btn" on:click={() => (shareModalOpen = true)}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>

@@ -104,8 +104,32 @@ those bytes, with no colon.
 | Trust framework | the network id (32 bytes) | canonical JSON `{actions: [{access, name, trust}]}`, sorted by name | the opinion id of the content |
 | Service data | the service id (`Hash.type` then `Hash.value`) | a serialized `celaut.Service` fragment (bytes) | none |
 | Service metadata | the service id | canonical JSON `{description, name, tags}` | none |
+| Objective artifact | the objective (32 bytes) | canonical JSON `{description, file, media_type, role, title}`; `file` is the blake2b-256 id of an image | the opinion id of the content |
 | Descriptor synonym | UTF-8 text `<id>,<id>`: two formal ids, sorted | empty, or a derivation (lines of text) | none |
 | Descriptor subset | UTF-8 text `<id>,<id>`: the subset, then the whole | empty | none |
+
+### Artifacts and the landing page of an objective
+
+`objective-artifact` says that an image belongs to an objective, with a role: `cover`, `logo`
+or `gallery`. A negative opinion with the same content rejects it. The box holds the id of the
+file only; a file-source opinion (source-application) gives a link to the bytes. The host of
+the link must allow the web app to read it (CORS).
+
+Each objective has a landing page (`?landing=<objective id>`, or the button **Landing page**
+of the objective). Nobody writes it: the web app makes it from the opinions with fixed rules
+(`src/lib/landing.ts`).
+
+- The score of an image is the ERG of the profiles for it, less the ERG of the profiles
+  against it. A profile counts one time.
+- The page shows an image with a score of more than 0, or with a score of 0 and more token
+  amount for it than against it. The other images are in a closed list.
+- The cover and the logo are the best shown image of each role. The other shown images are
+  in the gallery. The opinions on the cover and the logo are in a closed list.
+- The services are in the order of their score ([SCORE.md](./SCORE.md)), then of their
+  reputation. The page shows a service by its id only, never by a name: a name can mislead.
+
+The web app reads images of at most 5 MB, checks their id and their type, and shows them as
+`data:` URLs, so that code inside an SVG cannot reach the page.
 
 ### Claims about descriptors
 
@@ -172,6 +196,7 @@ opinions with `locked = false` (the author can change them).
 | `dependency-trust-framework` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:21c563cb615625026d2121cf9a014a648a4b6625eafbd8a7f3fe47671480bd6e` |
 | `service-data` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:9a86086b92f46f7e9638180916f99c3abae94657c91821804692031fbc25ccda` |
 | `service-metadata` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:4cb6a4a72c900836ae28bfec58d72cc7152ce5ca68c93d3c6328b8db29fc1920` |
+| `objective-artifact` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:9fe135ce0597ef2817442b471df38e2242962d16df0ff73b9c7076f31ff50251` |
 | `descriptor-synonym` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:8667fe083aa537cb5b9b79bc067856dc620642dfb688d66b8d03c219f5e1ed0b` |
 | `descriptor-subset` | `0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:184a1ebf68416074882ea3a038f40f1e1b8cc81d751d85d0e1cfefa813c11462` |
 

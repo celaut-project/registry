@@ -63,6 +63,7 @@
   import { viewedProfileId, viewedNetworkId, viewedServiceId, networkPageReturn } from "$lib/stores";
   import NetworkPage from "$lib/components/celaut/NetworkPage.svelte";
   import ClaimsPage from "$lib/components/celaut/ClaimsPage.svelte";
+  import ObjectiveLanding from "$lib/components/celaut/landing/ObjectiveLanding.svelte";
   import ServicePage from "$lib/components/celaut/ServicePage.svelte";
 
   // ── Reputation threshold for hiding related objectives ─────────────────────────
@@ -215,6 +216,29 @@
   let objectiveSources: FileSource[] = [];
   let showFileSourceModal = false;
   let modalFileHash = "";
+
+  // ── Landing page of an objective (?landing=<objective id>) ───────────────────
+  let landingId: string | null = null;
+  $: landingObjective = landingId ? objectives.find((o) => o.id === landingId) ?? null : null;
+  $: if (landingObjective) ensureHydrated([landingObjective]);
+
+  function setLanding(id: string | null) {
+    landingId = id;
+    if (!browser) return;
+    const u = new URL(window.location.href);
+    if (id) u.searchParams.set("landing", id);
+    else u.searchParams.delete("landing");
+    if (u.href !== window.location.href) window.history.pushState({}, "", u);
+  }
+
+  /** Open the landing page; it replaces the detail view of the objective. */
+  function openLanding(objective: Objective) {
+    selectedObjective = null;
+    detailVisible = false;
+    syncObjectiveParam(null);
+    setLanding(objective.id);
+    if (browser) window.scrollTo({ top: 0, behavior: "auto" });
+  }
 
   function openFileSourceModal(hash: string) {
     modalFileHash = hash;
@@ -555,6 +579,7 @@
     viewedServiceId.set(null);
     networkPageReturn.set(null);
     syncObjectiveParam(null);
+    setLanding(null);
     if (browser) {
       const u = new URL(window.location.href);
       u.searchParams.delete("network");
@@ -1184,6 +1209,7 @@
         viewedNetworkId.set(initialNetwork);
         activeTab = "networks";
       }
+      landingId = url.searchParams.get("landing");
       const initialService = url.searchParams.get("service");
       if (initialService) viewedServiceId.set(initialService);
       // Only now that the initial deep-link params have been consumed may the
@@ -1201,6 +1227,7 @@
         viewedNetworkId.set(nextNetwork || null);
         if (nextNetwork) activeTab = "networks";
         viewedServiceId.set(params.get("service") || null);
+        landingId = params.get("landing");
         const nextObjective = params.get("objective");
         if (nextObjective) {
           const match = objectives.find((s) => s.id === nextObjective);
@@ -1506,6 +1533,16 @@
       </div>
     </div>
 
+  {:else if landingObjective}
+      <ObjectiveLanding
+        objective={landingObjective}
+        {objectives}
+        onBack={() => setLanding(null)}
+        onDetails={(objective) => { setLanding(null); selectObjective(objective); }}
+        onOpen={openLanding}
+        onAddSource={openFileSourceModal}
+      />
+
   {:else if selectedObjective}
       <ObjectiveDetailView
         selectedObjective={selectedObjective}
@@ -1529,6 +1566,7 @@
         bind:expandedAllCases
         {backToGallery}
         {selectObjective}
+        {openLanding}
         {forkObjective}
         {discussRelationship}
         {refreshObjectives}

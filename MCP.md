@@ -191,6 +191,13 @@ derived here.
 - `load_trust_frameworks { networkId }`: the assessments of a network definition; a
   framework whose action names are not the actions of the formal is dropped.
 
+### `load_objective_artifacts`
+
+- **Args:** `{ objectiveId: string }`.
+- **Returns:** array of `{ id, objectiveId, title, description, role, mediaType, fileId, positiveAmount, negativeAmount, opinions }`,
+  one item per content. Items with only negative opinions are in the list.
+- It gives the id of each image file, not its bytes.
+
 ### `load_descriptor_claims`
 
 - **Args:** `{ formalId?: string }`, the id of a formal (64 hex, a colon, 64 hex). With no id, all claims.
@@ -204,7 +211,7 @@ derived here.
 
 ### `list_types`
 
-No args. Returns the eleven types of the registry in short form:
+No args. Returns the twelve types of the registry in short form:
 `[{ name, id, r4, file, tags, prose }]`. `id` is `<Hash.type>:<digest>` of the formal of
 the type. R4 of an opinion of the type is the digest alone.
 
@@ -280,6 +287,7 @@ tokens stay in the old ErgoTree.
 | `create_trust_framework` | `networkId`, `actions` (`[{ name, trust, access }]`), `networkFormal?` |
 | `create_service_data` | `serviceId`, `contentHex` (a serialized `celaut.Service` fragment) |
 | `create_service_metadata` | `serviceId`, `content` (`{ name, description, tags }`) |
+| `create_objective_artifact` | `objectiveId`, `fileId`, `title`, `description?`, `role` (`cover`, `logo`, `gallery`), `mediaType` |
 | `create_descriptor_synonym` | `ids` (two formal ids, in any order), `derivation?` (`{ from, pairs: [{ old, new }] }`) |
 | `create_descriptor_subset` | `subsetId`, `wholeId` |
 | `create_opinion` | `type`, `object`, `content`, `hex?` — a generic opinion; `positive` is `false` by default (a dispute with the same object and content) |
@@ -343,7 +351,7 @@ id that is not `<type>:<digest>`; nothing is published then.
 `npx vitest run mcp src/lib/registry` runs these files. Nothing is signed with a
 real key and nothing is broadcast.
 
-- `mcp/types.test.mjs`: `list_types` gives the eleven types, and `compute_type_id` gives the id
+- `mcp/types.test.mjs`: `list_types` gives the twelve types, and `compute_type_id` gives the id
   of each descriptor file and of its formal alone.
 - `mcp/publish.test.mjs`: mocked `fetch` and mocked `publishOpinionWithSigner`,
   public BIP-39 test seed. It checks signer selection, the reserve box checks, the
