@@ -19,7 +19,8 @@ import type {
   DescriptorClaim,
   DescriptorClaimCreationInput,
   ObjectiveArtifact,
-  ObjectiveArtifactCreationInput
+  ObjectiveArtifactCreationInput,
+  PageComment
 } from './types';
 
 export interface DataProvider {
@@ -82,4 +83,7 @@ export interface DataProvider {
 
   /** The bytes of an image file by its id, or null if no source gives them. */
   loadArtifactBytes(fileId: string): Promise<Uint8Array | null>;
+
+  /** The forum comments about a thing (by its id), with the reputation of each author. */
+  loadPageComments(thingId: string): Promise<PageComment[]>;
 }

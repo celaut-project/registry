@@ -11,16 +11,21 @@
   import BackButton from '../BackButton.svelte';
   import ArtifactForm from './ArtifactForm.svelte';
   import ArtifactCard from './ArtifactCard.svelte';
+  import LayoutMagazine from './LayoutMagazine.svelte';
+  import LayoutCollage from './LayoutCollage.svelte';
+  import LayoutStory from './LayoutStory.svelte';
+  import { openForum } from '../forumSidebar';
+  import { topicOfId } from '$lib/forumTopic';
   import { toasts } from '../toastStore';
-  import { reputation_proof } from '$lib/common/store';
+  import { reputation_proof, landing_layout } from '$lib/common/store';
   import { getMainReputationBox } from '$lib/reputationContext';
   import { demoMode } from '$lib/config';
-  import { loadObjectiveArtifacts, createObjectiveArtifact, loadArtifactBytes } from '$lib/data';
+  import { loadObjectiveArtifacts, createObjectiveArtifact, loadArtifactBytes, loadPageComments } from '$lib/data';
   import { formatServiceId } from '$lib/api';
   import { computeServiceScores } from '$lib/scoreGlobal';
   import { formatReputation } from '$lib/reputation';
-  import { layoutOf, scoreOf, imageDataUrl } from '$lib/landing';
-  import type { Objective, ObjectiveArtifact, ObjectiveArtifactCreationInput } from '$lib/types';
+  import { layoutOf, scoreOf, imageDataUrl, rankComments, layoutNamed } from '$lib/landing';
+  import type { Objective, ObjectiveArtifact, ObjectiveArtifactCreationInput, PageComment } from '$lib/types';
 
   export let objective: Objective;
   export let objectives: Objective[] = [];
@@ -38,11 +43,39 @@
   let published: { title: string; fileId: string } | null = null;
   /** fileId -> data URL; null if no source gives the image. */
   let images: Record<string, string | null> = {};
+  /** The id of a thing -> the comments about it that the page shows. */
+  let comments: Record<string, PageComment[]> = {};
 
   $: layout = layoutOf(artifacts);
   $: services = rankServices(objective);
   $: parents = objectives.filter((o) => (objective.extends ?? []).some((e) => o.id.endsWith(e)));
   $: digestOf = (fileId: string) => fileId.slice(fileId.indexOf(':') + 1);
+
+  $: pageLayout = layoutNamed($landing_layout);
+  $: quotes = (comments[objective.id] ?? []).slice(0, 8);
+  $: shared = {
+    images: layout.gallery, quotes, urls: images, comments, submitting, onAnswer: answer, onDiscuss: discuss,
+    onAddSource: (fileId: string) => onAddSource(digestOf(fileId)),
+    onRetry: (artifact: ObjectiveArtifact) => loadImage(artifact, true)
+  };
+
+  const askedComments = new Set<string>();
+  async function loadCommentsOf(thingId: string) {
+    if (askedComments.has(thingId)) return;
+    askedComments.add(thingId);
+    try {
+      const found = rankComments(await loadPageComments(thingId));
+      comments = { ...comments, [thingId]: found };
+    } catch {
+      // The page is shown with no comments.
+    }
+  }
+
+  function discussThing(id: string, title: string) {
+    if ($demoMode) toasts.info('The discussion needs live mode.');
+    else openForum(topicOfId(id), title);
+  }
+  const discuss = (artifact: ObjectiveArtifact) => discussThing(artifact.id, `Image: ${artifact.title}`);
 
   let loadedId = '';
   $: if (objective.id !== loadedId) {
@@ -51,6 +84,7 @@
     published = null;
     adding = false;
     load(objective.id);
+    loadCommentsOf(objective.id);
   }
 
   async function load(objectiveId: string) {
@@ -59,7 +93,10 @@
       const found = await loadObjectiveArtifacts(objectiveId);
       if (objectiveId !== loadedId) return;
       artifacts = found;
-      for (const a of found) loadImage(a);
+      for (const a of found) {
+        loadImage(a);
+        loadCommentsOf(a.id);
+      }
     } catch {
       toasts.error('Failed to load the images of this objective.');
     } finally {
@@ -163,6 +200,7 @@
       <div class="actions">
         <button type="button" class="primary" on:click={() => onDetails(objective)}>Benchmarks and details</button>
         <button type="button" on:click={share}>Copy link</button>
+        <button type="button" on:click={() => discussThing(objective.id, objective.name)}>Discuss</button>
       </div>
       <dl class="stats">
         <div><dt>Solutions</dt><dd>{objective.coverages.length}</dd></div>
@@ -174,7 +212,7 @@
 
   <section>
     <div class="section-head">
-      <h2>Images</h2>
+      <h2>Images and voices</h2>
       <button type="button" on:click={() => (adding = !adding)} aria-expanded={adding}>{adding ? 'Close' : 'Add an image'}</button>
     </div>
 
@@ -191,17 +229,14 @@
 
     {#if loading && !artifacts.length}
       <p class="empty">Loading images…</p>
-    {:else if layout.gallery.length}
-      <div class="gallery">
-        {#each layout.gallery as artifact (artifact.id)}
-          <ArtifactCard
-            {artifact} {submitting} url={images[artifact.fileId]} onAnswer={answer}
-            onAddSource={() => onAddSource(digestOf(artifact.fileId))} onRetry={() => loadImage(artifact, true)}
-          />
-        {/each}
-      </div>
+    {:else if !layout.gallery.length && !quotes.length}
+      <p class="empty">{top.length ? 'No more images or comments yet.' : 'No images yet. Add the first one.'}</p>
+    {:else if pageLayout === 'collage'}
+      <LayoutCollage seed={objective.id} {...shared} />
+    {:else if pageLayout === 'story'}
+      <LayoutStory {...shared} />
     {:else}
-      <p class="empty">{top.length ? 'No more images yet.' : 'No images yet. Add the first one.'}</p>
+      <LayoutMagazine seed={objective.id} {...shared} />
     {/if}
 
     {#if top.length}
@@ -212,6 +247,7 @@
             <ArtifactCard
               {artifact} {submitting} url={images[artifact.fileId]} onAnswer={answer}
               onAddSource={() => onAddSource(digestOf(artifact.fileId))} onRetry={() => loadImage(artifact, true)}
+              onDiscuss={discuss} comments={comments[artifact.id]?.length ?? 0}
             />
           {/each}
         </div>
@@ -236,7 +272,7 @@
     {/if}
   </section>
 
-  <section>
+  <section id="landing-solutions">
     <h2>Solutions</h2>
     {#if services.length}
       <ul class="rows">

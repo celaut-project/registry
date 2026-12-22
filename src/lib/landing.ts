@@ -3,7 +3,7 @@
  * checks of an image file. The page is made from the opinions with fixed rules; nobody writes it.
  */
 import { ARTIFACT_MEDIA_TYPES, idOfBytes } from './registry/core.mjs';
-import type { ObjectiveArtifact } from './types';
+import type { ObjectiveArtifact, PageComment } from './types';
 
 /** The largest image that the web app reads. */
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -83,4 +83,40 @@ export function imageDataUrl(bytes: Uint8Array, mediaType: string): string | und
   let binary = '';
   for (let j = 0; j < bytes.length; j += 0x8000) binary += String.fromCharCode(...bytes.subarray(j, j + 0x8000));
   return `data:${mediaType};base64,${btoa(binary)}`;
+}
+
+/** The ways to lay out the images and the texts of a page. The reader chooses one. */
+export const LANDING_LAYOUTS = [
+  { value: 'magazine', name: 'Magazine', summary: 'Images and texts change sides' },
+  { value: 'collage', name: 'Collage', summary: 'Pieces placed as by hand' },
+  { value: 'story', name: 'Story', summary: 'Comments in the margin of each image' }
+] as const;
+export type LandingLayout = (typeof LANDING_LAYOUTS)[number]['value'];
+export const layoutNamed = (value: unknown): LandingLayout =>
+  LANDING_LAYOUTS.find((l) => l.value === value)?.value ?? 'magazine';
+
+/**
+ * The comments that a page shows: only those of profiles that burned ERG, with the most
+ * reputation first. Spam is not one of them.
+ */
+export function rankComments(comments: PageComment[]): PageComment[] {
+  return comments
+    .filter((c) => !c.isSpam && c.reputation > 0 && c.text.trim() !== '')
+    .sort((a, b) => b.reputation - a.reputation || b.timestamp - a.timestamp);
+}
+
+/**
+ * Numbers from 0 to 1 that depend only on the text of the seed (FNV-1a, then mulberry32). A
+ * page with the id of its objective as seed looks made by hand, and is the same for everyone
+ * and on each visit.
+ */
+export function seededRandom(seed: string): () => number {
+  let state = 2166136261;
+  for (let j = 0; j < seed.length; j++) state = Math.imul(state ^ seed.charCodeAt(j), 16777619);
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }

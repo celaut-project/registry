@@ -63,6 +63,8 @@
   import { viewedProfileId, viewedNetworkId, viewedServiceId, networkPageReturn } from "$lib/stores";
   import NetworkPage from "$lib/components/celaut/NetworkPage.svelte";
   import ClaimsPage from "$lib/components/celaut/ClaimsPage.svelte";
+  import SettingsModal from "$lib/components/SettingsModal.svelte";
+  import Settings from "lucide-svelte/icons/settings";
   import ObjectiveLanding from "$lib/components/celaut/landing/ObjectiveLanding.svelte";
   import ServicePage from "$lib/components/celaut/ServicePage.svelte";
 
@@ -216,6 +218,8 @@
   let objectiveSources: FileSource[] = [];
   let showFileSourceModal = false;
   let modalFileHash = "";
+
+  let settingsOpen = false;
 
   // ── Landing page of an objective (?landing=<objective id>) ───────────────────
   let landingId: string | null = null;
@@ -1426,6 +1430,9 @@
       <div class="flex items-center gap-2 navbar-actions">
         <WalletButton explorerUrl={$web_explorer_uri_addr} />
         <Theme />
+        <button class="settings-btn" type="button" on:click={() => (settingsOpen = true)} aria-label="Settings" title="Settings">
+          <Settings size={16} />
+        </button>
       </div>
       </div>
     </div>
@@ -1961,6 +1968,7 @@
 
 <!-- ── Single Forum side-rail (every dialogue button funnels here) ────── -->
 <ForumSidebar />
+<SettingsModal bind:open={settingsOpen} />
 
 <!-- ── File Source Creation Modal ──────────────────────────────────────── -->
 {#if showFileSourceModal}
@@ -2131,6 +2139,17 @@
   .navbar-actions :global(.theme-toggle-motion) :global(button) {
     height: 2rem;
     width: 2rem;
+  }
+  .settings-btn {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 999px;
+    border: 1px solid hsl(var(--border));
+    cursor: pointer;
   }
   .navbar-actions :global(.theme-toggle-motion) :global(svg) {
     height: 1rem;

@@ -128,6 +128,15 @@ of the objective). Nobody writes it: the web app makes it from the opinions with
 - The services are in the order of their score ([SCORE.md](./SCORE.md)), then of their
   reputation. The page shows a service by its id only, never by a name: a name can mislead.
 
+Between the header and the solutions, the page places the images of the gallery and the
+forum comments (forum-application) about the objective and about each image. It shows only
+the comments of profiles that burned ERG, with the most reputation first, and no spam. Each
+image has its own thread: its topic is the id of its content.
+
+The reader chooses the layout in **Settings**: `magazine` (default), `collage` or `story`.
+The places of the pieces come from the id of the objective, so the page is the same for
+everyone and on each visit.
+
 The web app reads images of at most 5 MB, checks their id and their type, and shows them as
 `data:` URLs, so that code inside an SVG cannot reach the page.
 

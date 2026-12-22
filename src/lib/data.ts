@@ -23,7 +23,8 @@ import type {
   DescriptorClaim,
   DescriptorClaimCreationInput,
   ObjectiveArtifact,
-  ObjectiveArtifactCreationInput
+  ObjectiveArtifactCreationInput,
+  PageComment
 } from './types';
 
 /** Get the currently active data provider based on demo mode. */
@@ -115,4 +116,8 @@ export async function createObjectiveArtifact(input: ObjectiveArtifactCreationIn
 
 export async function loadArtifactBytes(fileId: string): Promise<Uint8Array | null> {
   return getProvider().loadArtifactBytes(fileId);
+}
+
+export async function loadPageComments(thingId: string): Promise<PageComment[]> {
+  return getProvider().loadPageComments(thingId);
 }

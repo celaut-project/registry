@@ -20,7 +20,8 @@ import type {
   DescriptorClaim,
   DescriptorClaimCreationInput,
   ObjectiveArtifact,
-  ObjectiveArtifactCreationInput
+  ObjectiveArtifactCreationInput,
+  PageComment
 } from './types';
 import { loadObjectives as apiLoadObjectives, loadCoverages as apiLoadCoverages, loadBenchmarkCoverages as apiLoadBenchmarkCoverages, loadBenchmarks as apiLoadBenchmarks, loadResults as apiLoadResults } from './api';
 import { ApiError } from './types';
@@ -41,6 +42,7 @@ import {
 } from './registry/core.mjs';
 import { createFileSourceContentStore } from 'source-application';
 import { MAX_IMAGE_BYTES } from './landing';
+import { topicOfId } from './forumTopic';
 import { claimPlanOf } from './descriptorClaims';
 import { parseReserveBox, publishOpinionWithSigner, NautilusSigner } from './registry/opinionTx.mjs';
 import { EXPLORER_API, hydrateReputations } from './api';
@@ -236,6 +238,23 @@ class ErgoDataProvider implements DataProvider {
 
   async loadArtifactBytes(fileId: string): Promise<Uint8Array | null> {
     return imageStore.resolve(bytesToHex(objectOfId(fileId)));
+  }
+
+  async loadPageComments(thingId: string): Promise<PageComment[]> {
+    // Loaded here and not at the top: the import of the library at start breaks the app.
+    const { fetchComments } = await import('forum-application');
+    const comments = (await fetchComments(topicOfId(thingId))).map((c) => ({
+      id: c.id,
+      profileId: c.authorProfileTokenId,
+      // The library gives safe HTML. A parsed document runs nothing, and the page takes its text.
+      text: new DOMParser().parseFromString(c.text, 'text/html').body.textContent?.trim() ?? '',
+      positive: c.sentiment,
+      reputation: 0,
+      timestamp: c.timestamp,
+      isSpam: c.isSpam
+    }));
+    await hydrateReputations(comments);
+    return comments;
   }
 }
 
