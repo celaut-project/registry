@@ -36,7 +36,13 @@ export const NODO_DESCRIPTORS = resolve(ROOT, '..', 'nodo', 'contract', 'descrip
  * opinionTypes.test.mjs compares it with the nodo file when a nodo checkout exists.
  */
 export const OPINION_TYPE_CLASS_ID =
-  '0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:2fa35594ec265ba309faa3a60dd83442646a2fc9c0300650eef442fd0d6365e2';
+  '0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:1ddb84bedbc1afe05410e0081100b693ca4a3d6db46cdf6192b900d35856ee00';
+
+/**
+ * The types that nodo defines and reads. Their files are byte-for-byte copies of the files of
+ * nodo, because nodo finds these boxes by the R4 of its own files.
+ */
+export const NODO_OPINION_TYPES = Object.freeze(['descriptor-subset', 'descriptor-synonym']);
 
 /** The data of the generated module, from the files in descriptors/. */
 export function collect() {

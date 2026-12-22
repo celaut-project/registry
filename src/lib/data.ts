@@ -19,7 +19,9 @@ import type {
   ResultCreationInput,
   ServiceInfoCreationInput,
   NetworkDefinitionCreationInput,
-  TrustFrameworkCreationInput
+  TrustFrameworkCreationInput,
+  DescriptorClaim,
+  DescriptorClaimCreationInput
 } from './types';
 
 /** Get the currently active data provider based on demo mode. */
@@ -91,4 +93,12 @@ export async function createNetworkDefinition(input: NetworkDefinitionCreationIn
 
 export async function createTrustFramework(input: TrustFrameworkCreationInput): Promise<string> {
   return getProvider().createTrustFramework(input);
+}
+
+export async function loadDescriptorClaims(formalId?: string): Promise<DescriptorClaim[]> {
+  return getProvider().loadDescriptorClaims(formalId);
+}
+
+export async function createDescriptorClaim(input: DescriptorClaimCreationInput): Promise<string> {
+  return getProvider().createDescriptorClaim(input);
 }

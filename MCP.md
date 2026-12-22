@@ -59,7 +59,7 @@ descriptor text of each type. Call `compute_type_id` to get the id of a formal t
 write.
 
 Most tools require an `objectiveId` or `benchmarkId`, and **only `load_objectives`
-(and `list_types`, `describe_opinion_types`, `load_network_definitions`) take no arguments**. So every
+(and `list_types`, `describe_opinion_types`, `load_network_definitions`, `load_descriptor_claims`) need no arguments**. So every
 session starts by listing objectives and picking an objective id from the results:
 
 ```
@@ -191,9 +191,20 @@ derived here.
 - `load_trust_frameworks { networkId }`: the assessments of a network definition; a
   framework whose action names are not the actions of the formal is dropped.
 
+### `load_descriptor_claims`
+
+- **Args:** `{ formalId?: string }`, the id of a formal (64 hex, a colon, 64 hex). With no id, all claims.
+- **Returns:** array of `{ type, firstId, secondId, weight, positiveAmount, negativeAmount, opinions }`,
+  one item per type and pair. It holds the claims that name `formalId` in one of the two positions.
+  For a subset, `firstId` is the subset and `secondId` is the whole.
+- Each opinion has `{ boxId, profileId, amount, positive, locked, mode, contentDigest, contentHex?, derivation? }`.
+  `derivation` (`{ from, pairs: [{ old, new }] }`) is there when the content of a synonym has the form of
+  a derivation. The registry does not check it against the formals.
+- A claim with only negative opinions is in the list. The reader decides which claims it accepts.
+
 ### `list_types`
 
-No args. Returns the nine types of the registry in short form:
+No args. Returns the eleven types of the registry in short form:
 `[{ name, id, r4, file, tags, prose }]`. `id` is `<Hash.type>:<digest>` of the formal of
 the type. R4 of an opinion of the type is the digest alone.
 
@@ -269,6 +280,8 @@ tokens stay in the old ErgoTree.
 | `create_trust_framework` | `networkId`, `actions` (`[{ name, trust, access }]`), `networkFormal?` |
 | `create_service_data` | `serviceId`, `contentHex` (a serialized `celaut.Service` fragment) |
 | `create_service_metadata` | `serviceId`, `content` (`{ name, description, tags }`) |
+| `create_descriptor_synonym` | `ids` (two formal ids, in any order), `derivation?` (`{ from, pairs: [{ old, new }] }`) |
+| `create_descriptor_subset` | `subsetId`, `wholeId` |
 | `create_opinion` | `type`, `object`, `content`, `hex?` — a generic opinion; `positive` is `false` by default (a dispute with the same object and content) |
 | `submit_signed_transaction` | `signedTransaction` (external signing, step 2) |
 
@@ -330,7 +343,7 @@ id that is not `<type>:<digest>`; nothing is published then.
 `npx vitest run mcp src/lib/registry` runs these files. Nothing is signed with a
 real key and nothing is broadcast.
 
-- `mcp/types.test.mjs`: `list_types` gives the nine types, and `compute_type_id` gives the id
+- `mcp/types.test.mjs`: `list_types` gives the eleven types, and `compute_type_id` gives the id
   of each descriptor file and of its formal alone.
 - `mcp/publish.test.mjs`: mocked `fetch` and mocked `publishOpinionWithSigner`,
   public BIP-39 test seed. It checks signer selection, the reserve box checks, the

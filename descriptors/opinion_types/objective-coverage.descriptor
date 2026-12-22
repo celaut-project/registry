@@ -22,8 +22,8 @@ two ids are of one Service.
 
 === formal
 about=a party that runs the Service whose id is the content gets what the formal of the objective says, where the object is the digest of that formal: positive, it does; negative, it does not
-class=0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:2fa35594ec265ba309faa3a60dd83442646a2fc9c0300650eef442fd0d6365e2
-content=Hash.type then Hash.value of the bytes of one serialized Service, in the wire encoding of the document 0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:592ccf98c3898ffbb98816f77b229be43827296abdfee445900cdbb1312463a9, with no other byte: Hash.value is the digest of those bytes with the hash whose type is Hash.type, and the two have the same length
+class=0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:1ddb84bedbc1afe05410e0081100b693ca4a3d6db46cdf6192b900d35856ee00
+content=Hash.type then Hash.value of the bytes of one serialized Service, in the wire encoding of the document 0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:ce3a9401059d67073b22c28dbe0c4da2d83da43aab730dc9afc5a9ecb97a0914, with no other byte: Hash.value is the digest of those bytes with the hash whose type is Hash.type, and the two have the same length
 name=objective-coverage
-object=the object of an opinion of the type 0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:abaedca7c353f8fce01ebf0566ba222951af293a54a3e2dc8d722e440d9b5be2, with no change: the 32 bytes of the digest of the formal of the objective
+object=the object of an opinion of the type 0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8:01022a950cf4942ad382f2b04c0da27ab35d2c0bf3105539542b730254319deb, with no change: the 32 bytes of the digest of the formal of the objective
 reader=a reader does not use an opinion whose content does not have the form of the line content; a reader groups the opinions of one object by their content, and weighs each Service with ReputationOpinion.amount and ReputationOpinion.positive of the opinions

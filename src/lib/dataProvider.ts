@@ -15,7 +15,9 @@ import type {
   ResultCreationInput,
   ServiceInfoCreationInput,
   NetworkDefinitionCreationInput,
-  TrustFrameworkCreationInput
+  TrustFrameworkCreationInput,
+  DescriptorClaim,
+  DescriptorClaimCreationInput
 } from './types';
 
 export interface DataProvider {
@@ -63,4 +65,10 @@ export interface DataProvider {
 
   /** Publish a Dependency Trust Framework box pointing at a network definition. */
   createTrustFramework(input: TrustFrameworkCreationInput): Promise<string>;
+
+  /** Load the claims about descriptors: all, or those that name a formal id. */
+  loadDescriptorClaims(formalId?: string): Promise<DescriptorClaim[]>;
+
+  /** Publish an opinion for or against a claim of synonym or of subset. */
+  createDescriptorClaim(input: DescriptorClaimCreationInput): Promise<string>;
 }

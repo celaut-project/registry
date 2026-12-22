@@ -353,6 +353,44 @@ export interface NetworkDefinitionCreationInput {
   contentSource?: ContentSourceOffer;
 }
 
+export type ClaimType = 'descriptor-synonym' | 'descriptor-subset';
+
+export interface ClaimDerivation {
+  from: string;
+  pairs: Array<{ old: string; new: string }>;
+}
+
+/** A claim about two formals, with the positive and the negative opinions about it. */
+export interface DescriptorClaim {
+  type: ClaimType;
+  /** For a subset, the id of the subset. */
+  firstId: string;
+  /** For a subset, the id of the whole. */
+  secondId: string;
+  weight: number;
+  positiveAmount: number;
+  negativeAmount: number;
+  opinions: Array<{
+    boxId: string;
+    profileId: string;
+    amount: number;
+    positive: boolean;
+    derivation?: ClaimDerivation;
+  }>;
+}
+
+/** Input for publishing an opinion about a claim of synonym or of subset. */
+export interface DescriptorClaimCreationInput {
+  type: ClaimType;
+  firstId: string;
+  secondId: string;
+  positive: boolean;
+  /** Only for a synonym. */
+  derivation?: ClaimDerivation;
+  tokenAmount?: number;
+  mainBox?: unknown;
+}
+
 /** Input for publishing a Dependency Trust Framework box on-chain. */
 export interface TrustFrameworkCreationInput {
   /** R5: the id of the network definition this framework assesses. */

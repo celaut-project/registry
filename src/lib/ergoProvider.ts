@@ -16,7 +16,9 @@ import type {
   ServiceInfoCreationInput,
   ContentSourceOffer,
   NetworkDefinitionCreationInput,
-  TrustFrameworkCreationInput
+  TrustFrameworkCreationInput,
+  DescriptorClaim,
+  DescriptorClaimCreationInput
 } from './types';
 import { loadObjectives as apiLoadObjectives, loadCoverages as apiLoadCoverages, loadBenchmarkCoverages as apiLoadBenchmarkCoverages, loadBenchmarks as apiLoadBenchmarks, loadResults as apiLoadResults } from './api';
 import { ApiError } from './types';
@@ -28,8 +30,10 @@ import {
   buildServiceDataOpinion,
   buildServiceMetadataOpinion,
   buildNetworkDefinitionOpinion,
-  buildTrustFrameworkOpinion
+  buildTrustFrameworkOpinion,
+  loadDescriptorClaims
 } from './registry/core.mjs';
+import { claimPlanOf } from './descriptorClaims';
 import { parseReserveBox, publishOpinionWithSigner, NautilusSigner } from './registry/opinionTx.mjs';
 import { EXPLORER_API } from './api';
 import { offerFileSource, writeStore } from './contentStore';
@@ -198,6 +202,15 @@ class ErgoDataProvider implements DataProvider {
       opts
     );
     return publish(plan, input.tokenAmount, input.mainBox, 'trust framework', 'CREATE_TRUST_FRAMEWORK_FAILED', input.contentSource);
+  }
+
+  async loadDescriptorClaims(formalId?: string): Promise<DescriptorClaim[]> {
+    return loadDescriptorClaims(formalId, EXPLORER_API) as Promise<DescriptorClaim[]>;
+  }
+
+  async createDescriptorClaim(input: DescriptorClaimCreationInput): Promise<string> {
+    const plan = claimPlanOf(input, { locked: LOCKED });
+    return publish(plan, input.tokenAmount, input.mainBox, 'claim', 'CREATE_DESCRIPTOR_CLAIM_FAILED');
   }
 }
 

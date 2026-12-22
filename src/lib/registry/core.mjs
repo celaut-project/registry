@@ -65,8 +65,13 @@ export const TYPE = Object.freeze({
   NETWORK_DEFINITION: 'network-definition',
   TRUST_FRAMEWORK: 'dependency-trust-framework',
   SERVICE_DATA: 'service-data',
-  SERVICE_METADATA: 'service-metadata'
+  SERVICE_METADATA: 'service-metadata',
+  DESCRIPTOR_SYNONYM: 'descriptor-synonym',
+  DESCRIPTOR_SUBSET: 'descriptor-subset'
 });
+
+/** The types whose object is a pair of descriptor ids: a claim about two formals. */
+export const CLAIM_TYPES = Object.freeze([TYPE.DESCRIPTOR_SYNONYM, TYPE.DESCRIPTOR_SUBSET]);
 
 /** R4 hex -> type name. A reader skips an R4 that is not in this map. */
 export const OPINION_TYPE_BY_R4 = new Map(Object.entries(OPINION_TYPES).map(([name, t]) => [t.r4Hex, name]));
@@ -1209,6 +1214,109 @@ export async function loadTrustFrameworks(networkId, explorerUri = DEFAULT_EXPLO
     .filter(Boolean);
 }
 
+// ── Claims about descriptors (synonym and subset) ───────────────────────────
+//
+// R5 is the text `<id>,<id>`: two ids of formals with the same hash type. For a synonym the
+// ids are sorted by their bytes; for a subset the first id is the subset and the second is the
+// whole. The rules are the ones of the descriptor files and of the reader of nodo
+// (offchain_proof.claim_object, descriptor_claims.parse_derivation).
+
+/** The most boxes of one type that a search of claims reads (MAX_BOXES of nodo). */
+export const MAX_CLAIM_BOXES = 20_000;
+
+const CLAIM_ID = '[0-9a-f]{64}:[0-9a-f]{64}';
+const CLAIM_ID_RE = new RegExp(`^${CLAIM_ID}$`);
+const FROM_LINE_RE = new RegExp(`^from=(${CLAIM_ID})$`);
+const PAIR_LINE_RE = new RegExp(`^(${CLAIM_ID})=(${CLAIM_ID})$`);
+
+/** True for an id that a claim can name: `<type>:<digest>`, 64 base 16 digits in each part. */
+export const isClaimId = (v) => typeof v === 'string' && CLAIM_ID_RE.test(v);
+
+const hashTypeOf = (id) => id.slice(0, id.indexOf(':'));
+
+/** Why the pair breaks the rule of the object of a claim type, or undefined if it does not. */
+function claimPairFault(type, first, second) {
+  if (!CLAIM_TYPES.includes(type)) return `${type} is not a type of claim`;
+  for (const id of [first, second]) {
+    if (!isClaimId(id)) return `not an id <type>:<digest> with 64 lowercase base 16 digits in each part (got ${id})`;
+  }
+  if (first === second) return 'the two ids must be different';
+  if (hashTypeOf(first) !== hashTypeOf(second)) return 'the two ids must have the same hash type';
+  if (type === TYPE.DESCRIPTOR_SYNONYM && first > second) return 'the ids of a synonym must be sorted by their bytes';
+  return undefined;
+}
+
+/** The two ids of the object (R5) of a claim, or undefined if the bytes break the rule. */
+export function parseClaimObject(object, type) {
+  const text = object ? utf8Text(object) : undefined;
+  const parts = text?.split(',');
+  if (parts?.length !== 2 || claimPairFault(type, parts[0], parts[1])) return undefined;
+  return { firstId: parts[0], secondId: parts[1] };
+}
+
+/**
+ * The derivation `{from, pairs: [{old, new}]}` of the content of a synonym between `firstId`
+ * and `secondId`, or undefined if the bytes are not a derivation of this pair. It checks the
+ * form only: to check the claim itself, a reader needs the two formals.
+ */
+export function parseClaimDerivation(content, { firstId, secondId }) {
+  const text = content ? utf8Text(content) : undefined;
+  if (text === undefined) return undefined;
+  const [head, ...lines] = text.split('\n');
+  const from = FROM_LINE_RE.exec(head)?.[1];
+  if (from !== firstId && from !== secondId) return undefined;
+  const pairs = [];
+  for (const [j, line] of lines.entries()) {
+    const m = PAIR_LINE_RE.exec(line);
+    // The lines are sorted by their bytes, with no line two times.
+    if (!m || (j > 0 && !(lines[j - 1] < line))) return undefined;
+    if (hashTypeOf(m[1]) !== hashTypeOf(from) || hashTypeOf(m[2]) !== hashTypeOf(from)) return undefined;
+    pairs.push({ old: m[1], new: m[2] });
+  }
+  if (new Set(pairs.map((p) => p.old)).size !== pairs.length) return undefined;
+  return { from, pairs };
+}
+
+/**
+ * The claims about descriptors: all of them, or those that name `formalId` in one of the two
+ * positions. The Explorer matches R5 only as a whole, and a reader knows one id of the pair, so
+ * the search is by type (R4) and the filter by id is here.
+ *
+ * One item per (type, firstId, secondId). Positive and negative opinions are both kept:
+ * `weight` is the positive amount minus the negative amount, and a claim with only negative
+ * opinions is in the list. The registry does not decide which claims to trust.
+ */
+export async function loadDescriptorClaims(formalId, explorerUri = DEFAULT_EXPLORER_API, { limit = MAX_CLAIM_BOXES } = {}) {
+  if (formalId !== undefined && !isClaimId(formalId)) return [];
+  const lists = await Promise.all(CLAIM_TYPES.map((type) => loadOpinions(type, undefined, explorerUri, { limit })));
+  return groupClaims(lists.flat(), formalId);
+}
+
+/** The claims of parsed opinions of the claim types (see `loadDescriptorClaims`). */
+export function groupClaims(ops, formalId) {
+  const claims = new Map();
+  for (const op of ops) {
+    const pair = parseClaimObject(op.object, op.type);
+    if (!pair || (formalId !== undefined && pair.firstId !== formalId && pair.secondId !== formalId)) continue;
+    const key = `${op.type} ${op.objectHex}`;
+    let claim = claims.get(key);
+    if (!claim) {
+      claim = { type: op.type, ...pair, weight: 0, positiveAmount: 0, negativeAmount: 0, opinions: [] };
+      claims.set(key, claim);
+    }
+    claim.weight += signedWeight(op);
+    claim[op.positive ? 'positiveAmount' : 'negativeAmount'] += op.amount;
+    const derivation = op.type === TYPE.DESCRIPTOR_SYNONYM ? parseClaimDerivation(op.content, pair) : undefined;
+    claim.opinions.push({
+      ...opinionRef(op),
+      contentDigest: op.contentDigest,
+      ...(op.content ? { contentHex: bytesToHex(op.content) } : {}),
+      ...(derivation ? { derivation } : {})
+    });
+  }
+  return [...claims.values()];
+}
+
 // ── Service info (metadata + data) ──────────────────────────────────────────
 //
 // Both are opinions about a service id (R5 = Hash.type then Hash.value).
@@ -1462,6 +1570,40 @@ export function buildServiceMetadataOpinion(input, opts) {
   return plan(TYPE.SERVICE_METADATA, idToBytes(input.serviceId), content, opts);
 }
 
+/** The content of a claim: empty, or for a synonym the lines of a derivation. */
+function claimPlan(type, firstId, secondId, content, opts) {
+  const fault = claimPairFault(type, firstId, secondId);
+  need(!fault, `${type}: ${fault}`);
+  if (content.length > 0) {
+    need(type === TYPE.DESCRIPTOR_SYNONYM, `${type}: the content is empty`);
+    need(
+      parseClaimDerivation(content, { firstId, secondId }),
+      `${type}: the content is empty or a derivation: the line from=<id> with one of the two ids, then the lines <old id>=<new id> sorted by their bytes, with one old id in one line only and the hash type of the object`
+    );
+  }
+  return plan(type, utf8Bytes(`${firstId},${secondId}`), content, opts);
+}
+
+/**
+ * descriptor-synonym: the two formal ids `ids` have one meaning (`positive: false`: they do
+ * not). The writer sorts them. `derivation` is optional: `{from, pairs: [{old, new}]}`.
+ */
+export function buildSynonymOpinion({ ids, derivation }, opts) {
+  need(Array.isArray(ids) && ids.length === 2, 'descriptor-synonym: ids must be a list of two formal ids');
+  const [firstId, secondId] = [...ids].sort();
+  let text = '';
+  if (derivation) {
+    const lines = (derivation.pairs ?? []).map((p) => `${p.old}=${p.new}`).sort();
+    text = [`from=${derivation.from}`, ...lines].join('\n');
+  }
+  return claimPlan(TYPE.DESCRIPTOR_SYNONYM, firstId, secondId, utf8Bytes(text), opts);
+}
+
+/** descriptor-subset: the formal `subsetId` is a subset of the formal `wholeId`. The order matters. */
+export function buildSubsetOpinion({ subsetId, wholeId }, opts) {
+  return claimPlan(TYPE.DESCRIPTOR_SUBSET, subsetId, wholeId, new Uint8Array(), opts);
+}
+
 /**
  * A generic opinion, for example a dispute (positive = false) with the same object and
  * content as another opinion. `object` and `content` are bytes, or text (UTF-8), or base 16
@@ -1475,5 +1617,9 @@ export function buildGenericOpinion({ type, object, content, hex: isHex = false,
     need(b, `${what} is not base 16`);
     return b;
   };
-  return plan(type, toBytes(object, 'object'), toBytes(content, 'content'), { positive, locked, mode });
+  const opts = { positive, locked, mode };
+  if (!CLAIM_TYPES.includes(type)) return plan(type, toBytes(object, 'object'), toBytes(content, 'content'), opts);
+  const [firstId, secondId, ...rest] = (utf8Text(toBytes(object, 'object')) ?? '').split(',');
+  need(secondId !== undefined && rest.length === 0, `${type}: the object is two ids with one comma between them`);
+  return claimPlan(type, firstId, secondId, toBytes(content, 'content'), opts);
 }
